@@ -12,6 +12,7 @@
 #include <string.h>
 #include <time.h>
 #include <ucontext.h>
+#include <unistd.h>
 
 extern int16 g_usLastProcessedModelIndexAutomobile;
 extern int g_iLastProcessedModelIndexAutoEnt;
@@ -69,14 +70,17 @@ namespace CrashHandler {
                 return;
         }
 
-        if (oldHandler && oldHandler->sa_sigaction) {
-            oldHandler->sa_sigaction(signum, info, contextPtr);
-        }
+        (void)oldHandler;
 
         PrintBuildCrashInfo();
         Logger::CrashLog("%s | Fault address: 0x%X", signalName, info->si_addr);
         PRINT_CRASH_STATES(context);
         CStackTrace::printBacktrace();
+
+        // Returning from the handler would run the faulty code again and hang
+        // the app. Stop here: the report is on disk and the launcher shows it
+        // on the next start.
+        _exit(1);
     }
 
     void SetupSignalHandlers() {

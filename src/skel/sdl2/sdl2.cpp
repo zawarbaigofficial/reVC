@@ -34,6 +34,7 @@ long _dwOperatingSystemVersion;
 
 #if defined ANDROID
 #include "JavaWrapper.h"
+#include <SignalHandler.h>
 extern char* StorageRootBuffer;
 #endif
 
@@ -1378,6 +1379,15 @@ main(int argc, char *argv[])
 {
     RwV2d pos;
     RwInt32 i;
+
+#if defined ANDROID
+    // The launcher passes the unpacked data folder as an environment variable.
+    // Keep a pointer to it so the log and crash report files can be written
+    // next to the game data.
+    StorageRootBuffer = getenv("STORAGE_ROOT");
+    debug("reVC start, storage root: %s", StorageRootBuffer ? StorageRootBuffer : "(none)");
+    CrashHandler::SetupSignalHandlers();
+#endif
 
 #ifdef USE_CUSTOM_ALLOCATOR
     InitMemoryMgr();

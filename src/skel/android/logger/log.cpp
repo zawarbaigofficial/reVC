@@ -8,7 +8,19 @@
 #include "log.h"
 #include "AndroidMain.h"
 
+#include <stdio.h>
+#include <string.h>
+
 extern char* StorageRootBuffer;
+
+// The launcher passes STORAGE_ROOT without a trailing slash.
+static const char* RootSeparator()
+{
+    if (StorageRootBuffer == nullptr || StorageRootBuffer[0] == '\0')
+        return "";
+    size_t len = strlen(StorageRootBuffer);
+    return StorageRootBuffer[len - 1] == '/' ? "" : "/";
+}
 
 void Logger::Log(const char *fmt, ...)
 {
@@ -27,7 +39,7 @@ void Logger::Log(const char *fmt, ...)
     static FILE* flLog = nullptr;
 
     if(flLog == nullptr && StorageRootBuffer != nullptr) {
-	    sprintf(buffer, "%slog.txt", StorageRootBuffer);
+	    snprintf(buffer, sizeof(buffer), "%s%slog.txt", StorageRootBuffer, RootSeparator());
 	    flLog = fopen(buffer, "ab");
     }
 
@@ -53,7 +65,7 @@ void Logger::CrashLog(const char* fmt, ...)
     static FILE* flLog = nullptr;
 
     if (flLog == nullptr && StorageRootBuffer != nullptr) {
-	    sprintf(buffer, "%scrash_log.txt", StorageRootBuffer);
+	    snprintf(buffer, sizeof(buffer), "%s%scrash_log.txt", StorageRootBuffer, RootSeparator());
 	    flLog = fopen(buffer, "ab");
     }
 
