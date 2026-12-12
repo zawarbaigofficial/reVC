@@ -120,6 +120,7 @@
 
  -dontwarn com.revc.game.MainActivity*
  -keep class com.revc.game.MainActivity { *; }
+ -keep class com.revc.game.GameAssets { *; }
 
  -dontwarn androidx.**
  -keep class androidx.** { *; }

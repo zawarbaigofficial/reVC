@@ -2,6 +2,11 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
+// Release signing. The CI workflow sets these environment variables.
+// Without them the release build falls back to the debug key.
+def releaseKeystore = System.getenv("REVC_KEYSTORE_FILE")
+def hasReleaseSigning = releaseKeystore != null && !releaseKeystore.isEmpty()
+
 android {
 
     namespace 'com.revc.game'
@@ -23,9 +28,20 @@ android {
         }
     }
 
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv("REVC_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("REVC_KEY_ALIAS")
+                keyPassword System.getenv("REVC_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
 
             externalNativeBuild {
                 cmake {
@@ -56,6 +72,11 @@ android {
             jniDebuggable true
             renderscriptDebuggable true
         }
+    }
+
+    androidResources {
+        // The game data archive is already compressed, do not compress it again.
+        noCompress += ["zip"]
     }
 
     packagingOptions {

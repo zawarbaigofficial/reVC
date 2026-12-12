@@ -6,28 +6,31 @@ on:
     paths:
       - 'android/launcher/**'
       - 'src/**'
+      - '.github/workflows/build-android.yml'
   pull_request:
     branches: [ "miami" ]
     paths:
       - 'android/launcher/**'
       - 'src/**'
+      - '.github/workflows/build-android.yml'
   release:
-    types: published 
+    types: published
 
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: write
-  
+
+env:
+  # Google Drive file with the game data (data/, models/, audio/, ...)
+  GAME_ASSETS_FILE_ID: 1_2Le1zXodwd2HAGlbjcRMZwf8n1cxbdV
+  GAME_ASSETS_ZIP: game-assets.zip
+
 jobs:
   build-android:
-    name: Build Android APK (${{ matrix.variant }})
+    name: Build signed Android APK
     runs-on: ubuntu-latest
-
-    strategy:
-      matrix:
-        variant: [debug, release]
 
     defaults:
       run:
@@ -58,6 +61,119 @@ jobs:
         run: |
           echo "build_version=$(git describe --always --tags "refs/remotes/origin/${HEAD_REF}")" >> $GITHUB_OUTPUT
 
+      # ------------------------------------------------------------------
+      # Game data: download, extract, pack into the APK assets
+      # ------------------------------------------------------------------
+      - name: Cache game data download
+        id: game-assets-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.GAME_ASSETS_ZIP }}
+          key: revc-game-assets-${{ env.GAME_ASSETS_FILE_ID }}
+
+      - name: Download game data from Google Drive
+        if: steps.game-assets-cache.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/gdown"
+          "$RUNNER_TEMP/gdown/bin/pip" install --quiet --upgrade gdown
+          "$RUNNER_TEMP/gdown/bin/gdown" --id "$GAME_ASSETS_FILE_ID" -O "$GAME_ASSETS_ZIP" \
+            || curl -L --retry 3 --fail \
+                 -o "$GAME_ASSETS_ZIP" \
+                 "https://drive.usercontent.google.com/download?id=$GAME_ASSETS_FILE_ID&export=download&confirm=t"
+          test -s "$GAME_ASSETS_ZIP"
+          ls -lh "$GAME_ASSETS_ZIP"
+
+      - name: Extract game data and add it to the APK assets
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          ASSETS_DIR="android/launcher/app/src/main/assets"
+          rm -rf "$ASSETS_DIR"
+          mkdir -p "$ASSETS_DIR"
+
+          echo "== Download contents =="
+          file "$GAME_ASSETS_ZIP"
+
+          if unzip -tq "$GAME_ASSETS_ZIP" > /dev/null 2>&1; then
+            echo "Archive is a zip, packing it as is."
+            cp "$GAME_ASSETS_ZIP" "$ASSETS_DIR/gamefiles.zip"
+          else
+            echo "Archive is not a zip, extracting and repacking."
+            rm -rf game-assets-extract
+            mkdir -p game-assets-extract
+            if command -v 7z > /dev/null; then
+              7z x -y -ogame-assets-extract "$GAME_ASSETS_ZIP"
+            elif command -v bsdtar > /dev/null; then
+              bsdtar -xf "$GAME_ASSETS_ZIP" -C game-assets-extract
+            else
+              tar -xf "$GAME_ASSETS_ZIP" -C game-assets-extract
+            fi
+            ( cd game-assets-extract && zip -q -r -0 ../gamefiles.zip . )
+            mv gamefiles.zip "$ASSETS_DIR/gamefiles.zip"
+          fi
+
+          # The app looks for data/gta_vc.dat and models/gta3.img after unpacking.
+          if ! unzip -Z1 "$ASSETS_DIR/gamefiles.zip" | grep -qi 'data/gta_vc\.dat'; then
+            echo "::warning::data/gta_vc.dat was not found in the downloaded archive"
+          fi
+
+          ls -lh "$ASSETS_DIR/gamefiles.zip"
+          du -sh "$ASSETS_DIR"
+
+      # ------------------------------------------------------------------
+      # Signing key
+      # ------------------------------------------------------------------
+      - name: Restore generated signing key
+        uses: actions/cache@v4
+        with:
+          path: revc-keystore/revc-release.jks
+          key: revc-signing-key-v1
+
+      - name: Prepare release signing key
+        shell: bash
+        working-directory: .
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE="revc-keystore/revc-release.jks"
+          STORE_PASS="${KEYSTORE_PASSWORD:-revcandroid}"
+          ALIAS="${KEY_ALIAS:-revc}"
+          KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
+          mkdir -p revc-keystore
+
+          if [ -n "${KEYSTORE_BASE64:-}" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
+            echo "Using the keystore from ANDROID_KEYSTORE_BASE64."
+          elif [ ! -s "$KEYSTORE" ]; then
+            echo "No keystore secret found, generating one."
+            keytool -genkeypair -v -keystore "$KEYSTORE" -alias "$ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=reVC, OU=Android, O=reVC, L=Unknown, ST=Unknown, C=US"
+          else
+            echo "Using the cached keystore."
+          fi
+
+          {
+            echo "REVC_KEYSTORE_FILE=$GITHUB_WORKSPACE/$KEYSTORE"
+            echo "REVC_KEY_ALIAS=$ALIAS"
+            echo "REVC_KEYSTORE_PASSWORD=$STORE_PASS"
+            echo "REVC_KEY_PASSWORD=$KEY_PASS"
+          } >> "$GITHUB_ENV"
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+      # ------------------------------------------------------------------
+      # Build
+      # ------------------------------------------------------------------
       - name: Set up Gradle cache
         uses: actions/cache@v4
         with:
@@ -72,15 +188,36 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: ./gradlew clean
 
-      - name: Set assemble task name
-        run: echo "ASSEMBLE_TASK=assemble${{ matrix.variant == 'debug' && 'Debug' || 'Release' }}" >> $GITHUB_ENV
+      - name: Build release APK
+        run: ./gradlew assembleRelease --no-daemon --stacktrace --parallel --build-cache
 
-      - name: Build ${{ matrix.variant }} APK
-        run: ./gradlew $ASSEMBLE_TASK --no-daemon --stacktrace --parallel --build-cache
+      - name: Verify APK is signed
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          APK="android/launcher/app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK"
+          ls -lh "$APK"
+          if [ "$(stat -c%s "$APK")" -gt 2000000000 ]; then
+            echo "::warning::APK is larger than 2 GB and may not install on some phones"
+          fi
+          cp "$APK" revc-android-signed.apk
 
-      - name: Upload ${{ matrix.variant }} APK
+      - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: revc-${{ matrix.variant }}
-          path: android/launcher/app/build/outputs/apk/${{ matrix.variant }}/app-${{ matrix.variant }}.apk
+          name: revc-android-signed
+          path: revc-android-signed.apk
           if-no-files-found: error
+          retention-days: 30
+
+      - name: Add APK to GitHub release
+        if: github.event_name == 'release'
+        shell: bash
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" revc-android-signed.apk --clobber

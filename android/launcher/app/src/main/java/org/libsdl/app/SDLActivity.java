@@ -373,6 +373,13 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
            return;
         }
 
+        // The launcher passes the folder with the unpacked game data.
+        // CFileMgr reads STORAGE_ROOT during startup.
+        String storageRoot = getIntent().getStringExtra("storage_root");
+        if (storageRoot != null) {
+            nativeSetenv("STORAGE_ROOT", storageRoot);
+        }
+
         // Set up JNI
         SDL.setupJNI();
 

@@ -364,3 +364,8 @@ codewarrior/Release/
 codewarrior/Debug/
 
 src/extras/GitSHA1.cpp
+
+# Game data archive added by CI (downloaded from Google Drive)
+android/launcher/app/src/main/assets/*.zip
+revc-keystore/
+revc-android-signed.apk

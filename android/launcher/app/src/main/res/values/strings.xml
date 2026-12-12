@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">reVC</string>
+    <string name="status_preparing">Preparing game files. This is needed once.</string>
+    <string name="status_failed">Could not prepare game files: %1$s</string>
 </resources>
