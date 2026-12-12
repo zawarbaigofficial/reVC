@@ -30,8 +30,18 @@ project(${EXECUTABLE} C CXX)
 set(${PROJECT}_AUTHOR "${PROJECT} Team")
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
-include(GetGitRevisionDescription)
-get_git_head_revision(GIT_REFSPEC GIT_SHA1 "ALLOW_LOOKING_ABOVE_CMAKE_SOURCE_DIR")
+if(ANDROID)
+    include("${PROJECT_SOURCE_DIR}/cmake/android/AndroidConfig.cmake")
+endif()
+
+if(ANDROID)
+    # The Android build runs from a nested source directory, the git helpers
+    # do not work there. The revision is not needed for the APK.
+    set(GIT_SHA1 "android")
+else()
+    include(GetGitRevisionDescription)
+    get_git_head_revision(GIT_REFSPEC GIT_SHA1 "ALLOW_LOOKING_ABOVE_CMAKE_SOURCE_DIR")
+endif()
 message(STATUS "Building ${CMAKE_PROJECT_NAME} GIT SHA1: ${GIT_SHA1}")
 
 if(APPLE)
@@ -184,6 +194,11 @@ else()
     find_package(librw REQUIRED)
 endif()
 add_subdirectory(src)
+
+if(ANDROID)
+    # 16 KB page size support for newer arm64 devices.
+    target_link_options(${EXECUTABLE} PRIVATE "-Wl,-z,max-page-size=16384")
+endif()
 
 if(${PROJECT}_INSTALL)
     install(DIRECTORY gamefiles/ DESTINATION ".")

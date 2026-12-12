@@ -268,8 +268,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
      * @return names of shared libraries to be loaded (e.g. "SDL2", "main").
      */
     protected String[] getLibraries() {
+        // OpenAL-soft keeps its SONAME, Android needs the file under that name.
+        String openal = android.os.Process.is64Bit() ? "OpenAL64" : "OpenAL32";
         return new String[] {
-            "SDL2", "openal", "revc"
+            "SDL2", openal, "revc"
         };
     }
 
@@ -412,6 +414,15 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 mCurrentLocale = getContext().getResources().getConfiguration().getLocales().get(0);
             }
         } catch(Exception ignored) {
+        }
+
+        // On-screen controls for phones without a gamepad.
+        try {
+            mLayout.addView(new com.revc.game.TouchOverlay(this),
+                new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+        } catch (Throwable ignored) {
         }
 
         setContentView(mLayout);

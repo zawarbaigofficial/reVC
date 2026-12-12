@@ -81,7 +81,8 @@ char gSelectedJoystickName[128] = "";
 void _psCreateFolder(const char *path)
 {
 #if defined(ANDROID)
-	const char* pathroot = StorageRootBuffer;
+	const char* pathroot = StorageRootBuffer ? StorageRootBuffer : getenv("STORAGE_ROOT");
+	if (pathroot == nil) pathroot = "";
 	char dbPath[1024];
 	snprintf(dbPath, sizeof(dbPath), "%s%s", pathroot, path);
 	mkdir(dbPath, 0755);
@@ -705,6 +706,7 @@ void _InputInitialiseJoys()
     } else {
 #if defined ANDROID
         const char* pathRoot = getenv("STORAGE_ROOT");
+        if (pathRoot == nil) pathRoot = "";
         char SDL_GAMEPAD_DB_PATH[MAX_PATH];
         snprintf(SDL_GAMEPAD_DB_PATH, sizeof(SDL_GAMEPAD_DB_PATH), "%s%s", pathRoot, "gamecontrollerdb.txt");
 #else

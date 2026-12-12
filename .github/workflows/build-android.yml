@@ -4,14 +4,20 @@ on:
   push:
     branches: [ "miami" ]
     paths:
-      - 'android/launcher/**'
+      - 'android/**'
       - 'src/**'
+      - 'cmake/**'
+      - 'vendor/**'
+      - 'CMakeLists.txt'
       - '.github/workflows/build-android.yml'
   pull_request:
     branches: [ "miami" ]
     paths:
-      - 'android/launcher/**'
+      - 'android/**'
       - 'src/**'
+      - 'cmake/**'
+      - 'vendor/**'
+      - 'CMakeLists.txt'
       - '.github/workflows/build-android.yml'
   release:
     types: published
@@ -52,6 +58,29 @@ jobs:
           distribution: temurin
           java-version: 17
           cache: gradle
+
+      - name: Install Android NDK
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.22.1"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Cache libmpg123 for Android
+        id: mpg123-cache
+        uses: actions/cache@v4
+        with:
+          path: prebuilt/mpg123
+          key: revc-mpg123-android-1.32.6-v1
+
+      - name: Build libmpg123 for Android
+        if: steps.mpg123-cache.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: .
+        run: bash android/scripts/build-mpg123.sh
 
       - name: Declare build version
         id: vars
@@ -200,6 +229,13 @@ jobs:
           test -f "$APK"
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK"
+          echo "== APK contents"
+          unzip -l "$APK" | grep -E "lib/|assets/.*zip"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/librevc.so"
+          unzip -l "$APK" | grep -q "lib/armeabi-v7a/librevc.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libSDL2.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libOpenAL64.so"
+          unzip -l "$APK" | grep -q "assets/gamefiles.zip"
           ls -lh "$APK"
           if [ "$(stat -c%s "$APK")" -gt 2000000000 ]; then
             echo "::warning::APK is larger than 2 GB and may not install on some phones"

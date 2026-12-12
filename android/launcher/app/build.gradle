@@ -24,7 +24,7 @@ android {
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters "armeabi-v7a"/*, "arm64-v8a"*/
+            abiFilters "armeabi-v7a", "arm64-v8a"
         }
     }
 
@@ -80,7 +80,8 @@ android {
     }
 
     packagingOptions {
-        jniLibs.excludes += ['META-INF/*']
+        // libopenal.so is shipped as libOpenAL32/64.so (its SONAME).
+        jniLibs.excludes += ['META-INF/*', '**/libopenal.so']
         resources.excludes += ['META-INF/*']
     }
 
@@ -104,9 +105,32 @@ android {
     sourceSets {
         main {
             jniLibs.srcDir 'jniLibs'
+            // Prebuilt SDL2, it has the jniLibs/<abi>/ layout.
+            jniLibs.srcDir rootProject.file('../../vendor/sdl2/libs/Android')
+            // OpenAL-soft copies renamed to their SONAME (see prepareOpenAl).
+            jniLibs.srcDir new File(buildDir, 'generated/openalJniLibs')
         }
     }
 }
+
+// OpenAL-soft is linked as libOpenAL32.so (v7a) / libOpenAL64.so (arm64).
+// Ship the prebuilt files under those names so the linker finds them.
+def openalSource = rootProject.file('../../vendor/openal-soft/libs/Android')
+def openalOutput = new File(buildDir, 'generated/openalJniLibs')
+
+tasks.register('prepareOpenAl', Copy) {
+    from(new File(openalSource, 'armeabi-v7a/libopenal.so')) {
+        rename { 'libOpenAL32.so' }
+        into 'armeabi-v7a'
+    }
+    from(new File(openalSource, 'arm64-v8a/libopenal.so')) {
+        rename { 'libOpenAL64.so' }
+        into 'arm64-v8a'
+    }
+    into openalOutput
+}
+
+tasks.named('preBuild').configure { dependsOn 'prepareOpenAl' }
 
 dependencies {
     implementation fileTree(dir: "libs", include: ["*.jar"])

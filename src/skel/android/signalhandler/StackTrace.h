@@ -13,6 +13,14 @@
 
 extern uintptr_t g_libREVC;
 
+#ifndef ANDROID_x32
+#if defined(__arm__)
+#define ANDROID_x32 1
+#else
+#define ANDROID_x32 0
+#endif
+#endif
+
 #if ANDROID_x32
 #define PRINT_CRASH_STATES(context) \
 	Logger::CrashLog("register states:"); \

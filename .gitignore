@@ -369,3 +369,5 @@ src/extras/GitSHA1.cpp
 android/launcher/app/src/main/assets/*.zip
 revc-keystore/
 revc-android-signed.apk
+prebuilt/
+android/launcher/app/.cxx/
