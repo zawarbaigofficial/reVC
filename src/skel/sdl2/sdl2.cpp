@@ -136,14 +136,22 @@ psCameraBeginUpdate(RwCamera *camera)
 void
 psCameraShowRaster(RwCamera *camera)
 {
-#ifdef LEGACY_MENU_OPTIONS
+#if defined(ANDROID)
+    // On Android, waiting for vsync can make the game stutter on phones whose
+    // display refresh does not match the game's frame rate. Present without
+    // waiting so frames are shown as soon as they are ready.
+    RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPDONTWAIT);
+#elif defined(LEGACY_MENU_OPTIONS)
     if (FrontEndMenuManager.m_PrefsVsync || FrontEndMenuManager.m_bMenuActive)
-#else
-        if (FrontEndMenuManager.m_PrefsFrameLimiter || FrontEndMenuManager.m_bMenuActive)
-#endif
         RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPWAITVSYNC);
     else
         RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPDONTWAIT);
+#else
+    if (FrontEndMenuManager.m_PrefsFrameLimiter || FrontEndMenuManager.m_bMenuActive)
+        RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPWAITVSYNC);
+    else
+        RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPDONTWAIT);
+#endif
 
     return;
 }
@@ -1727,6 +1735,7 @@ main(int argc, char *argv[])
 							CGame::currLevel = (eLevelName)TheMemoryCard.GetLevelToLoad();
 						}
 #else
+                        CTimer::SetTimeScale(1.0f);
                         InitialiseGame();
 
                         FrontEndMenuManager.m_bGameNotLoaded = false;
@@ -1741,8 +1750,15 @@ main(int argc, char *argv[])
                         float ms = (float)CTimer::GetCurrentTimeInCycles() / (float)CTimer::GetCyclesPerMillisecond();
                         if ( RwInitialised )
                         {
+#if defined(ANDROID)
+                            // Do not cap the frame rate on Android; render every
+                            // frame the device can produce so gameplay stays
+                            // smooth instead of waiting for the 30 fps limiter.
+                            RsEventHandler(rsIDLE, (void *)TRUE);
+#else
                             if (!FrontEndMenuManager.m_PrefsFrameLimiter || (1000.0f / (float)RsGlobal.maxFPS) < ms)
                                 RsEventHandler(rsIDLE, (void *)TRUE);
+#endif
                         }
                         break;
                     }
