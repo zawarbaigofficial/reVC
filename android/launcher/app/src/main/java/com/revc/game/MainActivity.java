@@ -107,6 +107,7 @@ public class MainActivity extends AppCompatActivity {
 
     /** Shows the folder the user must fill, and the access button. */
     private void showNeedData() {
+        LogFile.append(GameAssets.suggestedPath(), "No game data found");
         binding.progress.setVisibility(View.GONE);
         boolean access = hasStorageAccess();
         if (access) {
@@ -210,6 +211,12 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startGame(String storageRoot) {
+        String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "?";
+        LogFile.append(storageRoot, "Start the game. Android " + Build.VERSION.RELEASE
+                + " (API " + Build.VERSION.SDK_INT + ")"
+                + ", ABI " + abi
+                + ", " + Build.MANUFACTURER + " " + Build.MODEL);
+
         Intent intent = new Intent(this, SDLActivity.class);
         intent.putExtra(EXTRA_STORAGE_ROOT, storageRoot);
         startActivity(intent);

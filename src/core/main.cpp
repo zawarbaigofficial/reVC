@@ -1,5 +1,8 @@
 #include "common.h"
 #include <time.h>
+#if defined ANDROID
+#include <logger/log.h>
+#endif
 #include "rpmatfx.h"
 #include "rphanim.h"
 #include "rpskin.h"
@@ -648,6 +651,13 @@ ResetLoadingScreenBar()
 void
 LoadingScreen(const char *str1, const char *str2, const char *splashscreen)
 {
+#ifdef ANDROID
+    // Shows in log.txt where a start that never finishes got stuck.
+    Logger::SetStage("loading screen: %s / %s / %s",
+                     str1 ? str1 : "-", str2 ? str2 : "-",
+                     splashscreen ? splashscreen : "-");
+#endif
+
 	CSprite2d *splash;
 
 #ifdef DISABLE_LOADING_SCREEN

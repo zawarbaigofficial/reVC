@@ -225,17 +225,24 @@ CdStreamInit(int32 numChannels)
 	struct statvfs fsInfo;
 #if defined ANDROID
 	char imgPath[MAX_PATH];
+	if(StorageRootBuffer == NULL)
+		StorageRootBuffer = getenv("STORAGE_ROOT");
 	if(StorageRootBuffer == NULL) {
 		char pwd[128];
-		getcwd(pwd, 128);
-		setenv("STORAGE_ROOT", pwd, 1);
-        debug("%s\n", pwd);
+		if(getcwd(pwd, sizeof(pwd)) != NULL) {
+			setenv("STORAGE_ROOT", pwd, 1);
+			StorageRootBuffer = getenv("STORAGE_ROOT");
+		}
 	}
-	
+	if(StorageRootBuffer == NULL) {
+		CDTRACE("can't find the game folder");
+		ASSERT(0);
+		return;
+	}
+
 	debug("FILES %s\n", StorageRootBuffer);
-	strcpy(imgPath, StorageRootBuffer);
-	strcat(imgPath, "/models/gta3.img");
-    debug("%s\n", imgPath);
+	snprintf(imgPath, sizeof(imgPath), "%s/models/gta3.img", StorageRootBuffer);
+	debug("%s\n", imgPath);
 
     if((statvfs(imgPath, &fsInfo)) < 0)
 #elif !defined(ANDROID)

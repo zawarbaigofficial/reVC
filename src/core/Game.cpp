@@ -321,16 +321,24 @@ void CGame::ShutdownRenderWare(void)
 
 bool CGame::InitialiseOnceAfterRW(void)
 {
+	debug("Start step: load text\n");
 	TheText.Load();
+	debug("Start step: timer\n");
 	CTimer::Initialise();
+	debug("Start step: temporary col models\n");
 	CTempColModels::Initialise();
+	debug("Start step: handling\n");
 	mod_HandlingManager.Initialise();
+	debug("Start step: surface table\n");
 	CSurfaceTable::Initialise("DATA\\SURFACE.DAT");
+	debug("Start step: ped stats\n");
 	CPedStats::Initialise();
+	debug("Start step: time cycle\n");
 	CTimeCycle::Initialise();
 #ifdef GTA_PS2
 	LoadingScreen("Loading the Game", "Initialising audio", GetRandomSplashScreen());
 #endif
+	debug("Start step: audio\n");
 	DMAudio.Initialise();
 
 #ifndef GTA_PS2
@@ -353,6 +361,7 @@ bool CGame::InitialiseOnceAfterRW(void)
 	DMAudio.SetEffectsFadeVol(127);
 	DMAudio.SetMusicFadeVol(127);
 #endif
+	debug("Start step: InitialiseOnceAfterRW done\n");
 	return true;
 }
 
@@ -698,6 +707,7 @@ void CGame::ReInitGameObjectVariables(void)
 	CGangs::Initialise();
 	POP_MEMID();
 
+	debug("Start step: timer\n");
 	CTimer::Initialise();
 	CClock::Initialise(1000);
 	CTheCarGenerators::Init();
@@ -771,6 +781,7 @@ void CGame::InitialiseWhenRestarting(void)
 	CRect rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT);
 	CRGBA color(255, 255, 255, 255);
 	
+	debug("Start step: timer\n");
 	CTimer::Initialise();
 	CSprite2d::SetRecipNearClip();
 
@@ -823,6 +834,7 @@ void CGame::InitialiseWhenRestarting(void)
 			TheCamera.SetFadeColour(0, 0, 0);
 			ShutDownForRestart();
 			CTimer::Stop();
+	debug("Start step: timer\n");
 			CTimer::Initialise();
 			FrontEndMenuManager.m_bWantToLoad = false;
 			ReInitGameObjectVariables();

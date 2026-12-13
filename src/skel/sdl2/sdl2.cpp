@@ -35,6 +35,7 @@ long _dwOperatingSystemVersion;
 #if defined ANDROID
 #include "JavaWrapper.h"
 #include <SignalHandler.h>
+#include <logger/log.h>
 extern char* StorageRootBuffer;
 #endif
 
@@ -1384,8 +1385,11 @@ main(int argc, char *argv[])
     // The launcher passes the unpacked data folder as an environment variable.
     // Keep a pointer to it so the log and crash report files can be written
     // next to the game data.
+    Logger::Init();
     StorageRootBuffer = getenv("STORAGE_ROOT");
-    debug("reVC start, storage root: %s", StorageRootBuffer ? StorageRootBuffer : "(none)");
+    Logger::SetStage("main() start");
+    Logger::Log("reVC main() start. Storage root: %s",
+               StorageRootBuffer ? StorageRootBuffer : "(not set)");
     CrashHandler::SetupSignalHandlers();
 #endif
 
@@ -1419,8 +1423,14 @@ main(int argc, char *argv[])
      */
     if( RsEventHandler(rsINITIALIZE, nil) == rsEVENTERROR )
     {
+#if defined ANDROID
+        Logger::Log("Start stopped: platform initialisation failed");
+#endif
         return FALSE;
     }
+#if defined ANDROID
+    Logger::SetStage("platform ready");
+#endif
 
     for(i=1; i<argc; i++)
     {
@@ -1444,12 +1454,18 @@ main(int argc, char *argv[])
      */
     if( rsEVENTERROR == RsEventHandler(rsRWINITIALIZE, &openParams) )
     {
+#if defined ANDROID
+        Logger::Log("Start stopped: RenderWare initialisation failed");
+#endif
         RsEventHandler(rsTERMINATE, nil);
 
         return 0;
     }
 
     psPostRWinit();
+#if defined ANDROID
+    Logger::SetStage("RenderWare ready");
+#endif
 
     ControlsManager.InitDefaultControlConfigMouse(MousePointerStateHelper.GetMouseSetUp());
 
@@ -1576,6 +1592,11 @@ main(int argc, char *argv[])
 #endif
             if ( ForegroundApp )
             {
+#if defined ANDROID
+                // Cheap: the same step is not written again. It tells the
+                // watchdog that the main loop is still moving.
+                Logger::SetStage("game state %d", (int)gGameState);
+#endif
                 switch ( gGameState )
                 {
                     case GS_START_UP:

@@ -37,6 +37,9 @@
 #include "main.h"
 #include "Script.h"
 #include "MBlur.h"
+#if defined ANDROID
+#include <logger/log.h>
+#endif
 #include "postfx.h"
 #include "custompipes.h"
 #include "MemoryHeap.h"
@@ -1292,9 +1295,11 @@ void re3_debug(const char *format, ...)
 #endif
 	va_end(va);
 #if defined ANDROID
-    __android_log_print(ANDROID_LOG_DEBUG, "reVC-DEBUG", re3_buff);
-#endif
+    // The file log is the only report a phone user can send us.
+    Logger::Log("%s", re3_buff);
+#else
 	printf("%s", re3_buff);
+#endif
 	CDebug::DebugAddText(re3_buff);
 #endif
 }
@@ -1340,9 +1345,11 @@ void re3_usererror(const char *format, ...)
 #else
 	vsprintf(re3_buff, format, va);
 #if defined ANDROID
-    __android_log_print(ANDROID_LOG_ERROR, "reVC-ERROR", re3_buff);
-#endif
+    Logger::CrashLog("reVC Error: %s", re3_buff);
+    printf("\nreVC Error!\n\t%s\n", re3_buff);
+#else
 	printf("\nreVC Error!\n\t%s\n",re3_buff);
+#endif
 	assert(false);
 #endif
 }
