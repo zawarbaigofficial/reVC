@@ -1,7 +1,10 @@
 <resources>
     <string name="app_name">reVC</string>
-    <string name="status_preparing">Preparing game files. This is needed once.</string>
-    <string name="status_failed">Could not prepare game files: %1$s</string>
+    <string name="status_searching">Looking for the game data…</string>
+    <string name="status_need_data">Put your game data in this folder:\n\n%1$s\n\nThe folder must contain data/gta_vc.dat and models/gta3.img.\nThen tap Check again.</string>
+    <string name="status_no_access">The app cannot read your storage.\n\nTap Allow file access, then copy your game data to:\n\n%1$s\n\nThe folder must contain data/gta_vc.dat and models/gta3.img.</string>
+    <string name="button_grant">Allow file access</string>
+    <string name="button_check">Check again</string>
     <string name="crash_title">The game stopped on the last start</string>
     <string name="crash_start">Start game</string>
     <string name="crash_clear">Delete report and start</string>

@@ -28,10 +28,8 @@ permissions:
   contents: write
   actions: write
 
-env:
-  # Google Drive file with the game data (data/, models/, audio/, ...)
-  GAME_ASSETS_FILE_ID: 1_2Le1zXodwd2HAGlbjcRMZwf8n1cxbdV
-  GAME_ASSETS_ZIP: game-assets.zip
+# The APK has no game data. The user copies the game data into the storage
+# root of the phone, for example to /storage/emulated/0/VCGameData.
 
 jobs:
   build-android:
@@ -89,69 +87,6 @@ jobs:
           HEAD_REF: ${{ github.head_ref || github.ref_name }}
         run: |
           echo "build_version=$(git describe --always --tags "refs/remotes/origin/${HEAD_REF}")" >> $GITHUB_OUTPUT
-
-      # ------------------------------------------------------------------
-      # Game data: download, extract, pack into the APK assets
-      # ------------------------------------------------------------------
-      - name: Cache game data download
-        id: game-assets-cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.GAME_ASSETS_ZIP }}
-          key: revc-game-assets-${{ env.GAME_ASSETS_FILE_ID }}
-
-      - name: Download game data from Google Drive
-        if: steps.game-assets-cache.outputs.cache-hit != 'true'
-        shell: bash
-        working-directory: .
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/gdown"
-          "$RUNNER_TEMP/gdown/bin/pip" install --quiet --upgrade gdown
-          "$RUNNER_TEMP/gdown/bin/gdown" --id "$GAME_ASSETS_FILE_ID" -O "$GAME_ASSETS_ZIP" \
-            || curl -L --retry 3 --fail \
-                 -o "$GAME_ASSETS_ZIP" \
-                 "https://drive.usercontent.google.com/download?id=$GAME_ASSETS_FILE_ID&export=download&confirm=t"
-          test -s "$GAME_ASSETS_ZIP"
-          ls -lh "$GAME_ASSETS_ZIP"
-
-      - name: Extract game data and add it to the APK assets
-        shell: bash
-        working-directory: .
-        run: |
-          set -euo pipefail
-          ASSETS_DIR="android/launcher/app/src/main/assets"
-          rm -rf "$ASSETS_DIR"
-          mkdir -p "$ASSETS_DIR"
-
-          echo "== Download contents =="
-          file "$GAME_ASSETS_ZIP"
-
-          if unzip -tq "$GAME_ASSETS_ZIP" > /dev/null 2>&1; then
-            echo "Archive is a zip, packing it as is."
-            cp "$GAME_ASSETS_ZIP" "$ASSETS_DIR/gamefiles.zip"
-          else
-            echo "Archive is not a zip, extracting and repacking."
-            rm -rf game-assets-extract
-            mkdir -p game-assets-extract
-            if command -v 7z > /dev/null; then
-              7z x -y -ogame-assets-extract "$GAME_ASSETS_ZIP"
-            elif command -v bsdtar > /dev/null; then
-              bsdtar -xf "$GAME_ASSETS_ZIP" -C game-assets-extract
-            else
-              tar -xf "$GAME_ASSETS_ZIP" -C game-assets-extract
-            fi
-            ( cd game-assets-extract && zip -q -r -0 ../gamefiles.zip . )
-            mv gamefiles.zip "$ASSETS_DIR/gamefiles.zip"
-          fi
-
-          # The app looks for data/gta_vc.dat and models/gta3.img after unpacking.
-          if ! unzip -Z1 "$ASSETS_DIR/gamefiles.zip" | grep -qi 'data/gta_vc\.dat'; then
-            echo "::warning::data/gta_vc.dat was not found in the downloaded archive"
-          fi
-
-          ls -lh "$ASSETS_DIR/gamefiles.zip"
-          du -sh "$ASSETS_DIR"
 
       # ------------------------------------------------------------------
       # Signing key
@@ -235,7 +170,6 @@ jobs:
           unzip -l "$APK" | grep -q "lib/armeabi-v7a/librevc.so"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libSDL2.so"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libOpenAL64.so"
-          unzip -l "$APK" | grep -q "assets/gamefiles.zip"
           ls -lh "$APK"
           if [ "$(stat -c%s "$APK")" -gt 2000000000 ]; then
             echo "::warning::APK is larger than 2 GB and may not install on some phones"
