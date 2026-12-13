@@ -578,6 +578,15 @@ psSelectDevice()
             FrontEndMenuManager.m_nPrefsWindowed = 0;
         }
 
+#if defined ANDROID
+        // The game runs in landscape only. The phone can report a portrait size.
+        if(FrontEndMenuManager.m_nPrefsWidth < FrontEndMenuManager.m_nPrefsHeight){
+            RwInt32 t = FrontEndMenuManager.m_nPrefsWidth;
+            FrontEndMenuManager.m_nPrefsWidth = FrontEndMenuManager.m_nPrefsHeight;
+            FrontEndMenuManager.m_nPrefsHeight = t;
+        }
+#endif
+
         // Find the videomode that best fits what we got from the settings file
         RwInt32 bestFsMode = -1;
         RwInt32 bestWidth = -1;
@@ -602,8 +611,25 @@ psSelectDevice()
         }
 
         if(bestFsMode < 0){
+#if defined ANDROID
+            // A phone has one screen and it can rotate, so the saved size may
+            // not match the mode list. Use the largest mode, or the current
+            // screen mode. Never stop the game here.
+            RwInt32 bestArea = 0;
+            for(GcurSelVM = 0; GcurSelVM < RwEngineGetNumVideoModes(); GcurSelVM++){
+                RwEngineGetVideoModeInfo(&vm, GcurSelVM);
+                if((vm.flags & rwVIDEOMODEEXCLUSIVE) && (vm.width * vm.height) > bestArea){
+                    bestArea = vm.width * vm.height;
+                    bestFsMode = GcurSelVM;
+                }
+            }
+            if(bestFsMode < 0)
+                bestFsMode = 0; // keep the current screen mode
+            Logger::Log("Video mode: saved size did not match, using mode %d", bestFsMode);
+#else
             printf("WARNING: Cannot find desired video mode, selecting device cancelled\n");
             return FALSE;
+#endif
         }
         GcurSelVM = bestFsMode;
 
@@ -662,6 +688,22 @@ psSelectDevice()
 
 		PSGLOBAL(fullScreen) = TRUE;
 	}
+#if defined ANDROID
+	else
+	{
+		// No full screen mode. Use the real screen size in landscape.
+		SDL_DisplayMode curMode;
+		if(SDL_GetCurrentDisplayMode(0, &curMode) == 0 && curMode.w > 0 && curMode.h > 0){
+			RwInt32 w = curMode.w;
+			RwInt32 h = curMode.h;
+			if(w < h){ RwInt32 t = w; w = h; h = t; }
+			RsGlobal.maximumWidth = w;
+			RsGlobal.maximumHeight = h;
+			RsGlobal.width = w;
+			RsGlobal.height = h;
+		}
+	}
+#endif
 #else
     RsGlobal.maximumWidth = FrontEndMenuManager.m_nPrefsWidth;
     RsGlobal.maximumHeight = FrontEndMenuManager.m_nPrefsHeight;
