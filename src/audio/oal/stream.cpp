@@ -1322,6 +1322,65 @@ CStream::~CStream()
 	assert(!IsOpened());
 }
 
+//
+// Reads the length of a streamed sound from its file and frees the decoder at
+// once. It keeps no buffer and no pending close, so the app can ask for a
+// length many times without growing in memory.
+//
+uint32
+CStream::GetFileLengthMS(const char *filename, uint32 overrideSampleRate)
+{
+	if ( filename == nil || filename[0] == '\0' )
+		return 0;
+
+	char name[128];
+#if !defined(_WIN32)
+	char *real = casepath(filename);
+	if ( real ) {
+		strncpy(name, real, sizeof(name) - 1);
+		free(real);
+	} else {
+		strncpy(name, filename, sizeof(name) - 1);
+	}
+#else
+	strncpy(name, filename, sizeof(name) - 1);
+#endif
+	name[sizeof(name) - 1] = '\0';
+
+	int32 len = strlen(name);
+	if ( len < 4 )
+		return 0;
+
+	IDecoder *decoder = nil;
+	if ( !strcasecmp(&name[len - 4], ".wav") )
+#ifdef AUDIO_OAL_USE_SNDFILE
+		decoder = new CSndFile(name);
+#else
+		decoder = new CWavFile(name);
+#endif
+#ifdef AUDIO_OAL_USE_MPG123
+	else if ( !strcasecmp(&name[len - 4], ".mp3") )
+		decoder = new CMP3File(name);
+	else if ( !strcasecmp(&name[len - 4], ".adf") )
+		decoder = new CADFFile(name);
+#endif
+	else if ( !strcasecmp(&name[len - 4], ".vb") )
+		decoder = new CVbFile(name, overrideSampleRate);
+#ifdef AUDIO_OAL_USE_OPUS
+	else if ( !strcasecmp(&name[len - 4], ".opus") )
+		decoder = new COpusFile(name);
+#endif
+
+	uint32 length = 0;
+	if ( decoder ) {
+		if ( decoder->IsOpened() )
+			length = decoder->GetLength();
+		delete decoder;
+	}
+
+	return length;
+}
+
 void CStream::Close()
 {
 	if(!IsOpened()) return;

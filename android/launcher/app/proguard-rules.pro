@@ -121,6 +121,14 @@
  -dontwarn com.revc.game.MainActivity*
  -keep class com.revc.game.MainActivity { *; }
 
+ # The native library finds these classes and their native methods by name.
+ # Minifying them makes the game close on start with an UnsatisfiedLinkError.
+ -keep class com.revc.game.GameActivity { *; }
+ -keep class com.revc.game.TouchControlsView { *; }
+ -keepclasseswithmembernames class * {
+     native <methods>;
+ }
+
  -dontwarn androidx.**
  -keep class androidx.** { *; }
 

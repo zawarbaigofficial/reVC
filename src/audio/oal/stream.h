@@ -170,6 +170,7 @@ public:
 	void   Delete();
 	bool   Open(const char *filename, uint32 overrideSampleRate = 32000);
 	void   Close();
+	static uint32 GetFileLengthMS(const char *filename, uint32 overrideSampleRate = 32000);
 	
 	bool   IsOpened();
 	bool   IsPlaying();

@@ -310,6 +310,43 @@ IsThisTrackAt16KHz(uint32 track)
 	return track == STREAMED_SOUND_RADIO_KCHAT || track == STREAMED_SOUND_RADIO_VCPR || track == STREAMED_SOUND_RADIO_POLICE;
 }
 
+//
+// Saves the lengths of the streamed sounds. The next start reads them back,
+// so the game does not have to open the audio files again.
+//
+static void
+SaveStreamLengthCache(void)
+{
+	FILE *cacheFile = fcaseopen("audio\\sound.cache", "wb");
+	if ( cacheFile == NULL ) {
+		debug("Cannot save audio cache\n");
+		return;
+	}
+
+	fwrite(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
+	fclose(cacheFile);
+}
+
+//
+// Reads the length of one streamed sound from its file, on demand.
+//
+static uint32
+ReadStreamLengthMS(tTrack nFile)
+{
+	if ( nFile >= TOTAL_STREAMED_SOUNDS )
+		return 0;
+
+	uint32 nOverrideSampleRate = IsThisTrackAt16KHz(nFile) ? 16000 : 32000;
+
+#ifdef PS2_AUDIO_PATHS
+	uint32 nLength = CStream::GetFileLengthMS(PS2StreamedNameTable[nFile], nOverrideSampleRate);
+	if ( nLength != 0 )
+		return nLength;
+#endif
+
+	return CStream::GetFileLengthMS(StreamedNameTable[nFile], nOverrideSampleRate);
+}
+
 cSampleManager::cSampleManager(void)
 {
 	;
@@ -912,48 +949,26 @@ cSampleManager::Initialise(void)
 		}
 	}
 
-	{	
+	{
+		//
+		// Load the audio cache. The game used to open all the ~1200 streamed
+		// sounds here to fill it. On a phone that took minutes and made the
+		// system kill the app for low memory, so the game closed itself on
+		// start. A missing length is now read when the sound is first used
+		// (see GetStreamedFileLength) and saved to this cache.
+		//
 		for ( int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++ )
 			nStreamLength[i] = 0;
-	}
 
-#ifdef AUDIO_CACHE
-	FILE *cacheFile = fcaseopen("audio\\sound.cache", "rb");
-	if (cacheFile) {
-		debug("Loadind audio cache (If game crashes around here, then your cache is corrupted, remove audio/sound.cache)\n");
-		fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
-		fclose(cacheFile);
-	} else
-	{
-		debug("Cannot load audio cache\n");
-#endif
-
-		for ( int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++ )
-		{	
-			if ( aStream[0] && (
-#ifdef PS2_AUDIO_PATHS
-				aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) || 
-#endif
-				aStream[0]->Open(StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000)) )
-			{
-				uint32 tatalms = aStream[0]->GetLengthMS();
-				aStream[0]->Close();
-				
-				nStreamLength[i] = tatalms;
-			} else
-				USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
-		}
-#ifdef AUDIO_CACHE
-		cacheFile = fcaseopen("audio\\sound.cache", "wb");
-		if(cacheFile) {
-			debug("Saving audio cache\n");
-			fwrite(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
+		FILE *cacheFile = fcaseopen("audio\\sound.cache", "rb");
+		if ( cacheFile ) {
+			debug("Loading audio cache\n");
+			fread(nStreamLength, sizeof(uint32), TOTAL_STREAMED_SOUNDS, cacheFile);
 			fclose(cacheFile);
 		} else {
-			debug("Cannot save audio cache\n");
+			debug("No audio cache yet, stream lengths will be read when needed\n");
 		}
 	}
-#endif
 
 	{
 		if ( !InitialiseSampleBanks() )
@@ -1995,6 +2010,16 @@ int32
 cSampleManager::GetStreamedFileLength(uint8 nStream)
 {
 	ASSERT( nStream < TOTAL_STREAMED_SOUNDS );
+
+	if ( nStream < TOTAL_STREAMED_SOUNDS && nStreamLength[nStream] == 0 )
+	{
+		uint32 nLength = ReadStreamLengthMS(nStream);
+		if ( nLength != 0 )
+		{
+			nStreamLength[nStream] = nLength;
+			SaveStreamLengthCache();
+		}
+	}
 
 	return nStreamLength[nStream];
 }
