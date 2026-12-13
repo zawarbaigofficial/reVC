@@ -4,6 +4,9 @@ import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -53,49 +56,90 @@ public class MainActivity extends AppCompatActivity {
         installCrashLogHandler();
         note("LAUNCHER: start screen opened");
 
+        getWindow().setBackgroundDrawable(makeWindowBackground());
+
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.parseColor("#101418"));
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Color.TRANSPARENT);
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        int pad = dp(24);
-        root.setPadding(pad, pad, pad, pad);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        int pad = dp(20);
+        root.setPadding(pad, dp(32), pad, dp(32));
         scroll.addView(root, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Glass title card.
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(24), dp(24), dp(24), dp(24));
+        card.setBackground(makeGlassCard());
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardParams.topMargin = dp(8);
+        root.addView(card, cardParams);
 
         TextView title = new TextView(this);
         title.setText("reVC Mobile");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 30);
-        root.addView(title);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
+        title.setGravity(Gravity.CENTER);
+        title.setShadowLayer(8f, 0f, 2f, Color.parseColor("#80000000"));
+        card.addView(title);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Vice City on your phone");
+        subtitle.setTextColor(Color.parseColor("#D0FFFFFF"));
+        subtitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, dp(4), 0, dp(16));
+        card.addView(subtitle);
 
         statusView = new TextView(this);
-        statusView.setTextColor(Color.parseColor("#C8D0D8"));
-        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        statusView.setPadding(0, dp(16), 0, dp(16));
-        root.addView(statusView);
+        statusView.setTextColor(Color.WHITE);
+        statusView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        statusView.setPadding(dp(16), dp(16), dp(16), dp(16));
+        statusView.setBackground(makeGlassPanel());
+        card.addView(statusView);
+
+        LinearLayout buttonRow = new LinearLayout(this);
+        buttonRow.setOrientation(LinearLayout.HORIZONTAL);
+        buttonRow.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(18);
+        card.addView(buttonRow, rowParams);
 
         accessButton = new Button(this);
         accessButton.setText("GIVE FILE ACCESS");
+        accessButton.setTextColor(Color.WHITE);
+        accessButton.setBackground(makeGlassButton(Color.parseColor("#FF5A6B")));
         accessButton.setOnClickListener(v -> openAllFilesSettings());
-        root.addView(accessButton);
+        LinearLayout.LayoutParams accessParams = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        accessParams.rightMargin = dp(8);
+        buttonRow.addView(accessButton, accessParams);
 
         startButton = new Button(this);
         startButton.setText("START GAME");
+        startButton.setTextColor(Color.WHITE);
+        startButton.setBackground(makeGlassButton(Color.parseColor("#4CAF50")));
         startButton.setOnClickListener(v -> startGame());
         LinearLayout.LayoutParams startParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        startParams.topMargin = dp(12);
-        root.addView(startButton, startParams);
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        startParams.leftMargin = dp(8);
+        buttonRow.addView(startButton, startParams);
 
         TextView hint = new TextView(this);
-        hint.setTextColor(Color.parseColor("#8899A6"));
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        hint.setPadding(0, dp(20), 0, 0);
-        hint.setGravity(Gravity.START);
+        hint.setTextColor(Color.parseColor("#B0FFFFFF"));
+        hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        hint.setPadding(dp(4), dp(20), dp(4), 0);
+        hint.setGravity(Gravity.CENTER);
         hint.setText("Put the game files in the folder VCDATA in the internal storage.\n"
                 + "The folder must have: data, models, audio, anim, txd, text.");
-        root.addView(hint);
+        root.addView(hint, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(scroll);
     }
@@ -114,13 +158,15 @@ public class MainActivity extends AppCompatActivity {
         note("LAUNCHER: folder=" + gameDir + " data=" + hasData + " access=" + access);
 
         StringBuilder text = new StringBuilder();
-        text.append("Game folder: ").append(gameDir.getAbsolutePath()).append("\n\n");
-        text.append(hasData ? "Game data: FOUND" : "Game data: NOT FOUND").append("\n\n");
+        text.append("Game folder\n").append(gameDir.getAbsolutePath()).append("\n\n");
+        text.append(hasData ? "Game data: FOUND" : "Game data: NOT FOUND").append("\n");
         text.append(access ? "File access: ALLOWED" : "File access: NOT ALLOWED");
         statusView.setText(text.toString());
 
         accessButton.setVisibility(access ? TextView.GONE : TextView.VISIBLE);
         startButton.setEnabled(access && hasData);
+        startButton.setAlpha((access && hasData) ? 1f : 0.45f);
+        accessButton.setAlpha(access ? 0.45f : 1f);
     }
 
     private void startGame() {
@@ -221,5 +267,41 @@ public class MainActivity extends AppCompatActivity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private android.graphics.drawable.Drawable makeWindowBackground() {
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.parseColor("#0B1220"), Color.parseColor("#1A2433")});
+        return d;
+    }
+
+    private android.graphics.drawable.Drawable makeGlassCard() {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(dp(22));
+        d.setColor(Color.parseColor("#26FFFFFF"));
+        d.setStroke(dp(1), Color.parseColor("#55FFFFFF"));
+        return d;
+    }
+
+    private android.graphics.drawable.Drawable makeGlassPanel() {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(dp(16));
+        d.setColor(Color.parseColor("#1AFFFFFF"));
+        d.setStroke(dp(1), Color.parseColor("#33FFFFFF"));
+        return d;
+    }
+
+    private android.graphics.drawable.Drawable makeGlassButton(int accent) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.RECTANGLE);
+        d.setCornerRadius(dp(16));
+        d.setColor(Color.argb(90, Color.red(accent), Color.green(accent), Color.blue(accent)));
+        d.setStroke(dp(1), Color.parseColor("#66FFFFFF"));
+        RippleDrawable ripple = new RippleDrawable(
+                android.content.res.ColorStateList.valueOf(Color.parseColor("#66FFFFFF")), d, null);
+        return ripple;
     }
 }
