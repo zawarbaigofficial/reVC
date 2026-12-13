@@ -1,13 +1,15 @@
 #define _CRT_SECURE_NO_WARNINGS
 #define WITH_D3D // not WITHD3D, so it's librw define
-#include "common.h"
+#include <rwcore.h>
+#include <rpworld.h>
 #include <rpmatfx.h>
+#include <rphanim.h>
+#include <rpskin.h>
 #include <assert.h>
 #include <string.h>
 #ifndef _WIN32
 #include "crossplatform.h"
 #endif
-#include "FileMgr.h"
 
 using namespace rw;
 
@@ -302,10 +304,22 @@ void _rwD3D8TexDictionaryEnableRasterFormatConversion(bool enable) { }
 RwBool rwNativeTextureHackRead(RwStream *stream, RwTexture **tex, RwInt32 size)
 {
 	*tex = Texture::streamReadNative(stream);
+	if(*tex == nil)
+		return false;
 #ifdef LIBRW
 	(*tex)->raster = rw::Raster::convertTexToCurrentPlatform((*tex)->raster);
+	// convertTexToCurrentPlatform() can come back nil for a raster it
+	// doesn't know how to convert (some malformed/unsupported third-party
+	// texture) -- report this texture as failed instead of handing back
+	// one with a nil raster, which would crash the first time anything
+	// tries to use it (e.g. writing the video-card-native TXD cache).
+	if((*tex)->raster == nil){
+		(*tex)->destroy();
+		*tex = nil;
+		return false;
+	}
 #endif
-	return *tex != nil;
+	return true;
 }
 
 
@@ -345,7 +359,6 @@ RwStream *RwStreamOpen(RwStreamType type, RwStreamAccessType accessType, const v
 	StreamMemory *mem;
 	RwMemory *memargs;
 	const char *mode;
-	char bundledPath[FILEMGR_PATH_SIZE];
 
 	switch(accessType){
 	case rwSTREAMREAD: mode = "rb"; break;
@@ -357,9 +370,6 @@ RwStream *RwStreamOpen(RwStreamType type, RwStreamAccessType accessType, const v
 	// oh god this is horrible. librw streams really need fixing
 	switch(type){
 	case rwSTREAMFILENAME:{
-		if(accessType == rwSTREAMREAD &&
-		   CFileMgr::ResolveBundledGameFile((const char*)pData, bundledPath, sizeof(bundledPath)))
-			pData = bundledPath;
 		StreamFile fakefile;
 		file = rwNewT(StreamFile, 1, 0);
 		memcpy(file, &fakefile, sizeof(StreamFile));
@@ -594,6 +604,9 @@ RwVideoMode *RwEngineGetVideoModeInfo(RwVideoMode *modeinfo, RwInt32 modeIndex)
 	{ return Engine::getVideoModeInfo(modeinfo, modeIndex); }
 RwInt32 RwEngineGetCurrentVideoMode(void) { return Engine::getCurrentVideoMode(); }
 RwBool RwEngineSetVideoMode(RwInt32 modeIndex) { return Engine::setVideoMode(modeIndex); }
+// The render scale UI is disabled (see RENDER_SCALE_UI_ENABLED in
+// TouchControlsView.java) and the pinned librw has no render scale support
+// yet, so these two entry points are not built.
 RwInt32 RwEngineGetTextureMemorySize(void);
 RwInt32 RwEngineGetMaxTextureSize(void);
 

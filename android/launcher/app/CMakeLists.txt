@@ -39,7 +39,7 @@ set(REVC_GAME_DIR "${REVC_ROOT_DIR}/../../../")
 message(" *  📂 Game source directory set to: ${REVC_GAME_DIR}")
 
 # ────────────────────────────────────────────────────────────────────────────────
-# ➕ Build the game library (librevc.so) together with the APK
+# ➕ Add Game Subdirectory If Available
 # ────────────────────────────────────────────────────────────────────────────────
 if(IS_DIRECTORY "${REVC_GAME_DIR}" AND EXISTS "${REVC_GAME_DIR}/CMakeLists.txt")
     message(" *  ➕ Including Game module from: ${REVC_GAME_DIR}")
@@ -49,13 +49,12 @@ if(IS_DIRECTORY "${REVC_GAME_DIR}" AND EXISTS "${REVC_GAME_DIR}/CMakeLists.txt")
     message("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
     message(" ")
 
-    set(PROJECT_AUDIO "OAL" CACHE STRING "" FORCE)
-    add_subdirectory("${REVC_GAME_DIR}" "${CMAKE_BINARY_DIR}/reVC")
+    # Wire SDL2/OpenAL/mpg123 to the prebuilt per-ABI vendor binaries before
+    # the game module's find_package() calls run.
+    list(APPEND CMAKE_MODULE_PATH "${REVC_GAME_DIR}/cmake/android")
+    include(AndroidConfig)
 
-    # The Java side loads "revc" / "reVC", keep one name for both.
-    if(TARGET reVC)
-        set_target_properties(reVC PROPERTIES OUTPUT_NAME "revc" ANDROID_LIB "revc")
-    endif()
+    add_subdirectory(${REVC_GAME_DIR} ${CMAKE_BINARY_DIR}/game_build)
 else()
     message(" *  ⚠️ Game source directory or CMakeLists.txt not found at: ${REVC_GAME_DIR}")
     message(FATAL_ERROR " *  ❗ Please ensure the game module sources are available for the build.")

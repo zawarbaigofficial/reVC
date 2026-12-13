@@ -2,22 +2,23 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-// Release signing. The CI workflow sets these environment variables.
-// Without them the release build falls back to the debug key.
-def releaseKeystore = System.getenv("REVC_KEYSTORE_FILE")
-def hasReleaseSigning = releaseKeystore != null && !releaseKeystore.isEmpty()
-
 android {
 
     namespace 'com.revc.game'
     compileSdk 35
 
     defaultConfig {
-        applicationId "com.revc.game"
+        // New app identity: installs beside the old launcher instead of
+        // replacing it, so both can be tested on the same phone.
+        applicationId "com.revc.mobile"
         minSdk 24
         targetSdk 35
         versionCode 1
-        versionName "reVC-0.0.1"
+        versionName "1.0"
+
+        // Folder with the game files on the internal storage of the phone.
+        // The user already keeps Vice City data in /storage/emulated/0/VCDATA.
+        buildConfigField "String", "GAME_FOLDER_NAME", "\"VCDATA\""
 
         ndkVersion '27.2.12479018'
 
@@ -26,22 +27,17 @@ android {
         ndk {
             abiFilters "armeabi-v7a", "arm64-v8a"
         }
-    }
 
-    if (hasReleaseSigning) {
-        signingConfigs {
-            release {
-                storeFile file(releaseKeystore)
-                storePassword System.getenv("REVC_KEYSTORE_PASSWORD")
-                keyAlias System.getenv("REVC_KEY_ALIAS")
-                keyPassword System.getenv("REVC_KEY_PASSWORD")
-            }
-        }
+        // This repo only ever builds the standard (unmodified) edition --
+        // the Long Night edition, its own separate app, lives in
+        // codepdbh/revc-long-night-experimental-port. TouchControlsView.java
+        // is shared source between the two, gated on this flag.
+        buildConfigField "boolean", "IS_LONG_NIGHT_EDITION", "false"
     }
 
     buildTypes {
         release {
-            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+            signingConfig signingConfigs.debug
 
             externalNativeBuild {
                 cmake {
@@ -74,15 +70,23 @@ android {
         }
     }
 
-    androidResources {
-        // The game data archive is already compressed, do not compress it again.
-        noCompress += ["zip"]
-    }
-
     packagingOptions {
-        // libopenal.so is shipped as libOpenAL32/64.so (its SONAME).
-        jniLibs.excludes += ['META-INF/*', '**/libopenal.so']
+        jniLibs.excludes += ['META-INF/*']
         resources.excludes += ['META-INF/*']
+
+        // Vendored prebuilt libs (SDL2, mpg123 -- see vendor/sdl2, vendor/mpg123)
+        // ship with 4KB-aligned ELF LOAD segments, not the 16KB AGP's default
+        // packaging (targetSdk 35+: libs stored uncompressed and mmap()'d
+        // straight out of the APK zip) expects on a page-size-strict device.
+        // That mismatch is the likely cause of a real (if intermittent) crash
+        // seen on a 16KB-page Android 16 device -- first cold launch (APK's
+        // zip freshly mmap'd) failed, a relaunch (already extracted/cached by
+        // then) didn't. Forcing legacy packaging extracts the .so files to
+        // the app's normal filesystem data dir at install time instead, where
+        // they're loaded like any other file (no zip-entry alignment
+        // requirement) -- sidesteps the whole class of bug without needing to
+        // rebuild or hand-patch the vendored binaries.
+        jniLibs.useLegacyPackaging = true
     }
 
     compileOptions {
@@ -105,32 +109,9 @@ android {
     sourceSets {
         main {
             jniLibs.srcDir 'jniLibs'
-            // Prebuilt SDL2, it has the jniLibs/<abi>/ layout.
-            jniLibs.srcDir rootProject.file('../../vendor/sdl2/libs/Android')
-            // OpenAL-soft copies renamed to their SONAME (see prepareOpenAl).
-            jniLibs.srcDir new File(buildDir, 'generated/openalJniLibs')
         }
     }
 }
-
-// OpenAL-soft is linked as libOpenAL32.so (v7a) / libOpenAL64.so (arm64).
-// Ship the prebuilt files under those names so the linker finds them.
-def openalSource = rootProject.file('../../vendor/openal-soft/libs/Android')
-def openalOutput = new File(buildDir, 'generated/openalJniLibs')
-
-tasks.register('prepareOpenAl', Copy) {
-    from(new File(openalSource, 'armeabi-v7a/libopenal.so')) {
-        rename { 'libOpenAL32.so' }
-        into 'armeabi-v7a'
-    }
-    from(new File(openalSource, 'arm64-v8a/libopenal.so')) {
-        rename { 'libOpenAL64.so' }
-        into 'arm64-v8a'
-    }
-    into openalOutput
-}
-
-tasks.named('preBuild').configure { dependsOn 'prepareOpenAl' }
 
 dependencies {
     implementation fileTree(dir: "libs", include: ["*.jar"])

@@ -60,7 +60,7 @@ re3_sem_close(sem_t* sem)
 	free(sem);
 }
 
-#elif !defined(ANDROID)
+#elifndef ANDROID
 
 #define RE3_SEM_OPEN re3_sem_open
 sem_t*
@@ -225,27 +225,28 @@ CdStreamInit(int32 numChannels)
 	struct statvfs fsInfo;
 #if defined ANDROID
 	char imgPath[MAX_PATH];
-	if(StorageRootBuffer == NULL)
-		StorageRootBuffer = getenv("STORAGE_ROOT");
 	if(StorageRootBuffer == NULL) {
-		char pwd[128];
-		if(getcwd(pwd, sizeof(pwd)) != NULL) {
-			setenv("STORAGE_ROOT", pwd, 1);
-			StorageRootBuffer = getenv("STORAGE_ROOT");
-		}
+		// setGamePath() (JNI) is what normally fills this in, but this
+		// launcher passes the path via "--dir" instead, which only sets
+		// the STORAGE_ROOT env var (see FileMgr.cpp). Reuse it here too,
+		// falling back to cwd only if it was never set at all.
+		StorageRootBuffer = getenv("STORAGE_ROOT");
 	}
 	if(StorageRootBuffer == NULL) {
-		CDTRACE("can't find the game folder");
-		ASSERT(0);
-		return;
+		char pwd[128];
+		getcwd(pwd, 128);
+		setenv("STORAGE_ROOT", pwd, 1);
+		StorageRootBuffer = getenv("STORAGE_ROOT");
+        debug("%s\n", pwd);
 	}
 
 	debug("FILES %s\n", StorageRootBuffer);
-	snprintf(imgPath, sizeof(imgPath), "%s/models/gta3.img", StorageRootBuffer);
-	debug("%s\n", imgPath);
+	strcpy(imgPath, StorageRootBuffer);
+	strcat(imgPath, "/models/gta3.img");
+    debug("%s\n", imgPath);
 
     if((statvfs(imgPath, &fsInfo)) < 0)
-#elif !defined(ANDROID)
+#elifndef ANDROID
     if((statvfs("models/gta3.img", &fsInfo)) < 0)
 #endif
 	{

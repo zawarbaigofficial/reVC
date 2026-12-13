@@ -37,9 +37,6 @@
 #include "main.h"
 #include "Script.h"
 #include "MBlur.h"
-#if defined ANDROID
-#include <logger/log.h>
-#endif
 #include "postfx.h"
 #include "custompipes.h"
 #include "MemoryHeap.h"
@@ -200,46 +197,26 @@ CustomFrontendOptionsPopulate(void)
 #define MINI_CASE_SENSITIVE
 #include "ini.h"
 
-#ifdef __APPLE__
-static const char *
-GetINIFilePath()
-{
-	static char path[PATH_MAX];
-	int length = snprintf(path, sizeof(path), "%s/reVC.ini", GetMacOSUserFilesFolder());
-	return length >= 0 && length < (int)sizeof(path) ? path : "reVC.ini";
-}
-
-mINI::INIFile ini(GetINIFilePath());
-#else
-mINI::INIFile ini("reVC.ini");
-#endif
 mINI::INIStructure cfg;
 
-#ifdef __APPLE__
-bool
-ReadGamePathFromINI(char *path, size_t pathSize)
+// The ini's path can't just be a global "reVC.ini": on Android that's read
+// relative to "/", which isn't writable, and STORAGE_ROOT isn't known yet
+// at static-init time (this .so is loaded before "--dir" is parsed). So
+// build the mINI::INIFile lazily, on first actual read/write, by which
+// point STORAGE_ROOT is set.
+mINI::INIFile &GetIniFile()
 {
-	mINI::INIStructure settings;
-	if(!ini.read(settings))
-		return false;
-
-	mINI::INIMap<std::string> general = settings.get("General");
-	if(!general.has("GamePath"))
-		return false;
-
-	int length = snprintf(path, pathSize, "%s", general.get("GamePath").c_str());
-	return length >= 0 && length < (int)pathSize;
-}
-
-void
-WriteGamePathToINI(const char *path)
-{
-	mINI::INIStructure settings;
-	ini.read(settings);
-	settings["General"]["GamePath"] = path;
-	ini.write(settings);
-}
+#if defined ANDROID
+	static std::string iniPath = [] {
+		const char *root = getenv("STORAGE_ROOT");
+		return root ? std::string(root) + "/reVC.ini" : std::string("reVC.ini");
+	}();
+#else
+	static std::string iniPath = "reVC.ini";
 #endif
+	static mINI::INIFile ini(iniPath);
+	return ini;
+}
 
 bool ReadIniIfExists(const char *cat, const char *key, uint32 *out)
 {
@@ -520,12 +497,12 @@ void SaveINIControllerSettings()
 #endif
 	StoreIni("Controller", "PadButtonsInited", ControlsManager.ms_padButtonsInited);
 
-	ini.write(cfg);
+	GetIniFile().write(cfg);
 }
 
 bool LoadINISettings()
 {
-	if (!ini.read(cfg))
+	if (!GetIniFile().read(cfg))
 		return false;
 
 #ifdef IMPROVED_VIDEOMODE
@@ -723,7 +700,7 @@ void SaveINISettings()
 	}
 #endif
 
-	ini.write(cfg);
+	GetIniFile().write(cfg);
 }
 
 #endif
@@ -1295,11 +1272,9 @@ void re3_debug(const char *format, ...)
 #endif
 	va_end(va);
 #if defined ANDROID
-    // The file log is the only report a phone user can send us.
-    Logger::Log("%s", re3_buff);
-#else
-	printf("%s", re3_buff);
+    __android_log_print(ANDROID_LOG_DEBUG, "reVC-DEBUG", re3_buff);
 #endif
+	printf("%s", re3_buff);
 	CDebug::DebugAddText(re3_buff);
 #endif
 }
@@ -1345,11 +1320,9 @@ void re3_usererror(const char *format, ...)
 #else
 	vsprintf(re3_buff, format, va);
 #if defined ANDROID
-    Logger::CrashLog("reVC Error: %s", re3_buff);
-    printf("\nreVC Error!\n\t%s\n", re3_buff);
-#else
-	printf("\nreVC Error!\n\t%s\n",re3_buff);
+    __android_log_print(ANDROID_LOG_ERROR, "reVC-ERROR", re3_buff);
 #endif
+	printf("\nreVC Error!\n\t%s\n",re3_buff);
 	assert(false);
 #endif
 }

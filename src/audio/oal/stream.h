@@ -3,7 +3,6 @@
 
 #ifdef AUDIO_OAL
 #include <AL/al.h>
-#include "crossplatform.h"
 
 #define NUM_STREAMBUFFERS 8
 
@@ -117,7 +116,7 @@ public:
 #endif
 class CStream
 {
-	char     m_aFilename[MAX_PATH];
+	char     m_aFilename[128];
 	ALuint  *m_pAlSources;
 	ALuint (&m_alBuffers)[NUM_STREAMBUFFERS];
 	

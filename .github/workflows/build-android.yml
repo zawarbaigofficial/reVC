@@ -3,22 +3,8 @@ name: reVC Android
 on:
   push:
     branches: [ "miami" ]
-    paths:
-      - 'android/**'
-      - 'src/**'
-      - 'cmake/**'
-      - 'vendor/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/build-android.yml'
   pull_request:
     branches: [ "miami" ]
-    paths:
-      - 'android/**'
-      - 'src/**'
-      - 'cmake/**'
-      - 'vendor/**'
-      - 'CMakeLists.txt'
-      - '.github/workflows/build-android.yml'
   release:
     types: published
 
@@ -28,8 +14,7 @@ permissions:
   contents: write
   actions: write
 
-# The APK has no game data. The user copies the game data into the storage
-# root of the phone, for example to /storage/emulated/0/VCGameData.
+# The APK has no game data. The game reads /storage/emulated/0/VCDATA.
 
 jobs:
   build-android:
@@ -67,77 +52,6 @@ jobs:
           "$SDKMANAGER" --install "ndk;27.2.12479018" "cmake;3.22.1"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
-      - name: Cache libmpg123 for Android
-        id: mpg123-cache
-        uses: actions/cache@v4
-        with:
-          path: prebuilt/mpg123
-          key: revc-mpg123-android-1.32.6-v1
-
-      - name: Build libmpg123 for Android
-        if: steps.mpg123-cache.outputs.cache-hit != 'true'
-        shell: bash
-        working-directory: .
-        run: bash android/scripts/build-mpg123.sh
-
-      - name: Declare build version
-        id: vars
-        shell: bash
-        env:
-          HEAD_REF: ${{ github.head_ref || github.ref_name }}
-        run: |
-          echo "build_version=$(git describe --always --tags "refs/remotes/origin/${HEAD_REF}")" >> $GITHUB_OUTPUT
-
-      # ------------------------------------------------------------------
-      # Signing key
-      # ------------------------------------------------------------------
-      - name: Restore generated signing key
-        uses: actions/cache@v4
-        with:
-          path: revc-keystore/revc-release.jks
-          key: revc-signing-key-v1
-
-      - name: Prepare release signing key
-        shell: bash
-        working-directory: .
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          KEYSTORE="revc-keystore/revc-release.jks"
-          STORE_PASS="${KEYSTORE_PASSWORD:-revcandroid}"
-          ALIAS="${KEY_ALIAS:-revc}"
-          KEY_PASS="${KEY_PASSWORD:-$STORE_PASS}"
-          mkdir -p revc-keystore
-
-          if [ -n "${KEYSTORE_BASE64:-}" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE"
-            echo "Using the keystore from ANDROID_KEYSTORE_BASE64."
-          elif [ ! -s "$KEYSTORE" ]; then
-            echo "No keystore secret found, generating one."
-            keytool -genkeypair -v -keystore "$KEYSTORE" -alias "$ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$STORE_PASS" -keypass "$KEY_PASS" \
-              -dname "CN=reVC, OU=Android, O=reVC, L=Unknown, ST=Unknown, C=US"
-          else
-            echo "Using the cached keystore."
-          fi
-
-          {
-            echo "REVC_KEYSTORE_FILE=$GITHUB_WORKSPACE/$KEYSTORE"
-            echo "REVC_KEY_ALIAS=$ALIAS"
-            echo "REVC_KEYSTORE_PASSWORD=$STORE_PASS"
-            echo "REVC_KEY_PASSWORD=$KEY_PASS"
-          } >> "$GITHUB_ENV"
-          echo "::add-mask::$STORE_PASS"
-          echo "::add-mask::$KEY_PASS"
-
-      # ------------------------------------------------------------------
-      # Build
-      # ------------------------------------------------------------------
       - name: Set up Gradle cache
         uses: actions/cache@v4
         with:
@@ -155,7 +69,7 @@ jobs:
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace --parallel --build-cache
 
-      - name: Verify APK is signed
+      - name: Check the APK
         shell: bash
         working-directory: .
         run: |
@@ -165,15 +79,12 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
           "$APKSIGNER" verify --print-certs "$APK"
           echo "== APK contents"
-          unzip -l "$APK" | grep -E "lib/|assets/.*zip"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/librevc.so"
-          unzip -l "$APK" | grep -q "lib/armeabi-v7a/librevc.so"
+          unzip -l "$APK" | grep -E "lib/"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libreVC.so"
+          unzip -l "$APK" | grep -q "lib/armeabi-v7a/libreVC.so"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libSDL2.so"
-          unzip -l "$APK" | grep -q "lib/arm64-v8a/libOpenAL64.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libopenal.so"
           ls -lh "$APK"
-          if [ "$(stat -c%s "$APK")" -gt 2000000000 ]; then
-            echo "::warning::APK is larger than 2 GB and may not install on some phones"
-          fi
           cp "$APK" revc-android-signed.apk
 
       - name: Upload signed APK

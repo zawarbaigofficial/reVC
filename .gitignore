@@ -3,9 +3,6 @@
 ##
 ## Get latest from https://github.com/github/gitignore/blob/master/VisualStudio.gitignore
 
-# macOS
-.DS_Store
-
 # User-specific files
 *.rsuser
 *.suo
@@ -364,10 +361,3 @@ codewarrior/Release/
 codewarrior/Debug/
 
 src/extras/GitSHA1.cpp
-
-# Game data archive added by CI (downloaded from Google Drive)
-android/launcher/app/src/main/assets/*.zip
-revc-keystore/
-revc-android-signed.apk
-prebuilt/
-android/launcher/app/.cxx/

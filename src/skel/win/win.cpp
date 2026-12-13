@@ -1566,8 +1566,7 @@ psSelectDevice()
 #endif
 
 #ifndef PS2_MENU
-	if (!useDefault)
-		FrontEndMenuManager.m_nCurrOption = 0;
+	FrontEndMenuManager.m_nCurrOption = 0;
 #endif
 	
 	/* Set up the video mode and set the apps window

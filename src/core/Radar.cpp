@@ -828,6 +828,12 @@ void CRadar::DrawRadarSprite(uint16 sprite, float x, float y, uint8 alpha)
 #ifdef MAP_ENHANCEMENTS
 	if(sprite == RADAR_SPRITE_WAYPOINT) alpha = 255;
 #endif
+	// A blip/icon id this engine doesn't know (e.g. a mod script asking
+	// for its own new radar icon type) used to index RadarSprites[] out
+	// of bounds and crash on whatever garbage pointer it found. Just
+	// don't draw an icon for it instead.
+	if(sprite >= RADAR_SPRITE_COUNT)
+		return;
 	RadarSprites[sprite]->Draw(CRect(x - SCREEN_SCALE_X(8.0f), y - SCREEN_SCALE_Y(8.0f), x + SCREEN_SCALE_X(8.0f), y + SCREEN_SCALE_Y(8.0f)), CRGBA(255, 255, 255, alpha));
 
 	if (FrontEndMenuManager.m_bMenuMapActive) {
@@ -1383,7 +1389,13 @@ void CRadar::TransformRadarPointToScreenSpace(CVector2D &out, const CVector2D &i
 #else
 		out.x = (in.x + 1.0f) * 0.5f * SCREEN_SCALE_X(RADAR_WIDTH) + RADAR_LEFT;
 #endif
+#if defined ANDROID
+		// Top-left instead of bottom-left: that's where the touch controls'
+		// left stick sits, and the radar used to overlap it.
+		out.y = (1.0f - in.y) * 0.5f * SCREEN_SCALE_Y(RADAR_HEIGHT) + SCREEN_SCALE_Y(RADAR_TOP);
+#else
 		out.y = (1.0f - in.y) * 0.5f * SCREEN_SCALE_Y(RADAR_HEIGHT) + SCREEN_SCALE_FROM_BOTTOM(RADAR_BOTTOM + RADAR_HEIGHT);
+#endif
 	}
 }
 

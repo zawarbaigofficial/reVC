@@ -1,8 +1,5 @@
 #include "common.h"
 #include <time.h>
-#if defined ANDROID
-#include <logger/log.h>
-#endif
 #include "rpmatfx.h"
 #include "rphanim.h"
 #include "rpskin.h"
@@ -335,7 +332,7 @@ DoFade(void)
 bool
 RwGrabScreen(RwCamera *camera, RwChar *filename)
 {
-	char temp[FILEMGR_PATH_SIZE + 255];
+	char temp[255];
 	RwImage *pImage = RsGrabScreen(camera);
 	bool result = true;
 
@@ -651,13 +648,6 @@ ResetLoadingScreenBar()
 void
 LoadingScreen(const char *str1, const char *str2, const char *splashscreen)
 {
-#ifdef ANDROID
-    // Shows in log.txt where a start that never finishes got stuck.
-    Logger::SetStage("loading screen: %s / %s / %s",
-                     str1 ? str1 : "-", str2 ? str2 : "-",
-                     splashscreen ? splashscreen : "-");
-#endif
-
 	CSprite2d *splash;
 
 #ifdef DISABLE_LOADING_SCREEN

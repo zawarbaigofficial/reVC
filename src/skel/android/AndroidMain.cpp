@@ -12,9 +12,6 @@
 #include <SignalHandler.h>
 #include <patch/patch.h>
 
-#include <stdio.h>
-#include <unistd.h>
-
 JavaVM* javaVM = NULL;
 char* StorageRootBuffer = NULL;
 uintptr_t g_libREVC = NULL;
@@ -415,49 +412,10 @@ void __fastcall OS_ApplicationEvent(OSEventType type, void *data)
     }
 }*/
 
-// Writes which files of the game data are on the phone. When a file is
-// missing, the game can hang on its loading screen with no other message.
-static void LogGameFiles(const char* root)
-{
-    if (root == nullptr || root[0] == '\0') {
-        Logger::Log("Game folder is not set");
-        return;
-    }
-
-    const char* files[] = {
-            "data/gta_vc.dat",
-            "models/gta3.img",
-            "models/gta3.dir",
-            "models/txd.img",
-            "models/coll.img",
-            "models/generic.txd",
-            "text/american.gxt",
-            "audio/audio.cfg",
-            "anim/cuts.img",
-    };
-
-    char path[1024];
-    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
-        snprintf(path, sizeof(path), "%s/%s", root, files[i]);
-        Logger::Log("File %s: %s", files[i],
-                    access(path, F_OK) == 0 ? "found" : "MISSING");
-    }
-}
-
 JNI_WRAPPER int InitializeGame() {
-    Logger::Init();
-    Logger::SetStage("native start");
+    debug("Initialize Game");
 
-    const char* root = getenv("STORAGE_ROOT");
-    Logger::Log("Initialize Game. ABI %s", sizeof(void*) == 4 ? "armeabi-v7a" : "arm64-v8a");
-    Logger::Log("Storage root: %s", (root && root[0]) ? root : "(not set)");
-    Logger::Log("Log file: %s", Logger::FilePath());
-    LogGameFiles(root);
-
-    if (!AndWrapper::InitLibraries()) {
-        Logger::Log("Start stopped: the game library was not found");
-        return 0;
-    }
+    if (!AndWrapper::InitLibraries()) return NULL;
 
     int argc = 0;
     char* argv[1] = { nullptr };
@@ -467,10 +425,7 @@ JNI_WRAPPER int InitializeGame() {
 
     CrashHandler::SetupSignalHandlers();
 
-    Logger::SetStage("SDL_main");
-    Logger::Log("Calling SDL_main");
     int result = SDL_main(argc, argv);
-    Logger::Log("SDL_main returned %d", result);
     return result;
 }
 

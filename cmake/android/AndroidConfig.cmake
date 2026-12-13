@@ -1,62 +1,42 @@
-# Android dependency targets for reVC.
-# Prebuilt SDL2 and OpenAL live in vendor/, libmpg123 is built by
-# android/scripts/build-mpg123.sh (the CI workflow runs it too).
+# ==================================================================================================
+# Android vendor library wiring
+#
+# The desktop builds (Windows/Linux/macOS) get SDL2/OpenAL/mpg123 through Conan,
+# which populates the normal find_package() search paths automatically. Android
+# has no Conan profile here, so this file points the very same find_package()
+# calls used by src/CMakeLists.txt at the prebuilt, per-ABI binaries already
+# vendored under vendor/<lib>/.../Android/${ANDROID_ABI}/.
+#
+# Included from android/launcher/app/CMakeLists.txt, before add_subdirectory()
+# pulls in the game module.
+# ==================================================================================================
 
-set(REVC_ANDROID_ROOT "${CMAKE_CURRENT_LIST_DIR}/../..")
-
-get_filename_component(REVC_ANDROID_ROOT "${REVC_ANDROID_ROOT}" ABSOLUTE)
-
-if(NOT ANDROID_ABI)
-    message(FATAL_ERROR "AndroidConfig.cmake needs ANDROID_ABI (build through Gradle).")
+if(NOT ANDROID)
+    return()
 endif()
 
-# ---------------------------------------------------------------------------
-# SDL2 (prebuilt, vendor/sdl2)
-# ---------------------------------------------------------------------------
-if(NOT TARGET SDL2::SDL2)
-    set(REVC_SDL2_DIR "${REVC_ANDROID_ROOT}/vendor/sdl2")
-    set(REVC_SDL2_LIB "${REVC_SDL2_DIR}/libs/Android/${ANDROID_ABI}/libSDL2.so")
-    if(NOT EXISTS "${REVC_SDL2_LIB}")
-        message(FATAL_ERROR "SDL2 for ${ANDROID_ABI} not found: ${REVC_SDL2_LIB}")
+if(NOT DEFINED ANDROID_ABI OR ANDROID_ABI STREQUAL "")
+    message(FATAL_ERROR "AndroidConfig.cmake: ANDROID_ABI is not set")
+endif()
+
+get_filename_component(REVC_VENDOR_DIR "${CMAKE_CURRENT_LIST_DIR}/../../vendor" ABSOLUTE)
+
+message(STATUS "AndroidConfig: wiring vendor libraries for ABI ${ANDROID_ABI} from ${REVC_VENDOR_DIR}")
+
+# --- SDL2 (consumed by vendor/librw's own FindSDL2.cmake) -----------------------------------
+set(SDL2_INCLUDE_DIR "${REVC_VENDOR_DIR}/sdl2/include" CACHE PATH "" FORCE)
+set(SDL2_LIBRARY "${REVC_VENDOR_DIR}/sdl2/libs/Android/${ANDROID_ABI}/libSDL2.so" CACHE FILEPATH "" FORCE)
+
+# --- OpenAL (consumed by CMake's builtin FindOpenAL.cmake) ----------------------------------
+set(OPENAL_INCLUDE_DIR "${REVC_VENDOR_DIR}/openal-soft/include" CACHE PATH "" FORCE)
+set(OPENAL_LIBRARY "${REVC_VENDOR_DIR}/openal-soft/libs/Android/${ANDROID_ABI}/libopenal.so" CACHE FILEPATH "" FORCE)
+
+# --- mpg123 (consumed by cmake/Findmpg123.cmake) ---------------------------------------------
+set(mpg123_INCLUDE_DIR "${REVC_VENDOR_DIR}/mpg123/include" CACHE PATH "" FORCE)
+set(mpg123_LIBRARIES "${REVC_VENDOR_DIR}/mpg123/lib/Android/${ANDROID_ABI}/libmpg123.so" CACHE FILEPATH "" FORCE)
+
+foreach(_revc_check IN ITEMS SDL2_LIBRARY OPENAL_LIBRARY mpg123_LIBRARIES)
+    if(NOT EXISTS "${${_revc_check}}")
+        message(FATAL_ERROR "AndroidConfig: expected prebuilt library not found: ${${_revc_check}}")
     endif()
-    add_library(SDL2::SDL2 SHARED IMPORTED)
-    set_target_properties(SDL2::SDL2 PROPERTIES
-        IMPORTED_LOCATION "${REVC_SDL2_LIB}"
-        INTERFACE_INCLUDE_DIRECTORIES "${REVC_SDL2_DIR}/include"
-    )
-    set(SDL2_FOUND TRUE)
-endif()
-
-# ---------------------------------------------------------------------------
-# OpenAL-soft (prebuilt, vendor/openal-soft)
-# ---------------------------------------------------------------------------
-if(NOT TARGET OpenAL::OpenAL)
-    set(REVC_OPENAL_DIR "${REVC_ANDROID_ROOT}/vendor/openal-soft")
-    set(REVC_OPENAL_LIB "${REVC_OPENAL_DIR}/libs/Android/${ANDROID_ABI}/libopenal.so")
-    if(NOT EXISTS "${REVC_OPENAL_LIB}")
-        message(FATAL_ERROR "OpenAL for ${ANDROID_ABI} not found: ${REVC_OPENAL_LIB}")
-    endif()
-    add_library(OpenAL::OpenAL SHARED IMPORTED)
-    set_target_properties(OpenAL::OpenAL PROPERTIES
-        IMPORTED_LOCATION "${REVC_OPENAL_LIB}"
-        INTERFACE_INCLUDE_DIRECTORIES "${REVC_OPENAL_DIR}/include"
-    )
-endif()
-
-# ---------------------------------------------------------------------------
-# libmpg123 (built per ABI by android/scripts/build-mpg123.sh)
-# ---------------------------------------------------------------------------
-if(NOT TARGET MPG123::libmpg123)
-    set(REVC_MPG123_DIR "${REVC_ANDROID_ROOT}/prebuilt/mpg123/${ANDROID_ABI}")
-    if(EXISTS "${REVC_MPG123_DIR}/lib/libmpg123.a")
-        add_library(MPG123::libmpg123 STATIC IMPORTED)
-        set_target_properties(MPG123::libmpg123 PROPERTIES
-            IMPORTED_LOCATION "${REVC_MPG123_DIR}/lib/libmpg123.a"
-            INTERFACE_INCLUDE_DIRECTORIES "${REVC_MPG123_DIR}/include"
-        )
-    else()
-        message(FATAL_ERROR
-            "libmpg123 for ${ANDROID_ABI} not found in ${REVC_MPG123_DIR}. "
-            "Run android/scripts/build-mpg123.sh first.")
-    endif()
-endif()
+endforeach()

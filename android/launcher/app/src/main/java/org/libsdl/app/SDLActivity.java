@@ -268,10 +268,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
      * @return names of shared libraries to be loaded (e.g. "SDL2", "main").
      */
     protected String[] getLibraries() {
-        // OpenAL-soft keeps its SONAME, Android needs the file under that name.
-        String openal = android.os.Process.is64Bit() ? "OpenAL64" : "OpenAL32";
         return new String[] {
-            "SDL2", openal, "revc"
+            "SDL2", "openal", "revc"
         };
     }
 
@@ -327,11 +325,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             Log.v(TAG, "modify thread properties failed " + e.toString());
         }
 
-        // The launcher passes the folder with the unpacked game data.
-        // CFileMgr reads STORAGE_ROOT during startup.
-        final String storageRoot = getIntent() != null
-                ? getIntent().getStringExtra("storage_root") : null;
-
         // Load shared libraries
         String errorMsgBrokenLib = "";
         try {
@@ -341,12 +334,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             System.err.println(e.getMessage());
             mBrokenLibraries = true;
             errorMsgBrokenLib = e.getMessage();
-            com.revc.game.LogFile.append(storageRoot, "Cannot load the game libraries: " + e);
         } catch(Exception e) {
             System.err.println(e.getMessage());
             mBrokenLibraries = true;
             errorMsgBrokenLib = e.getMessage();
-            com.revc.game.LogFile.append(storageRoot, "Cannot load the game libraries: " + e);
         }
 
         if (!mBrokenLibraries) {
@@ -382,17 +373,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
            return;
         }
 
-        if (storageRoot != null) {
-            nativeSetenv("STORAGE_ROOT", storageRoot);
-        }
-
-        // Second place for log.txt, used when the game folder is read only.
-        java.io.File appFiles = getExternalFilesDir(null);
-        if (appFiles != null) {
-            nativeSetenv("LOG_DIR", appFiles.getAbsolutePath());
-        }
-        com.revc.game.LogFile.append(storageRoot, "SDLActivity start");
-
         // Set up JNI
         SDL.setupJNI();
 
@@ -425,15 +405,6 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 mCurrentLocale = getContext().getResources().getConfiguration().getLocales().get(0);
             }
         } catch(Exception ignored) {
-        }
-
-        // On-screen controls for phones without a gamepad.
-        try {
-            mLayout.addView(new com.revc.game.TouchOverlay(this),
-                new RelativeLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-        } catch (Throwable ignored) {
         }
 
         setContentView(mLayout);

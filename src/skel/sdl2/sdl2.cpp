@@ -33,9 +33,9 @@ long _dwOperatingSystemVersion;
 #include "MemoryMgr.h"
 
 #if defined ANDROID
+#include <jni.h>
 #include "JavaWrapper.h"
-#include <SignalHandler.h>
-#include <logger/log.h>
+#include "TouchControls.h"
 extern char* StorageRootBuffer;
 #endif
 
@@ -83,15 +83,11 @@ char gSelectedJoystickName[128] = "";
 void _psCreateFolder(const char *path)
 {
 #if defined(ANDROID)
-	const char* pathroot = StorageRootBuffer ? StorageRootBuffer : getenv("STORAGE_ROOT");
-	if (pathroot == nil) pathroot = "";
+	const char* pathroot = StorageRootBuffer;
 	char dbPath[1024];
-	// The root has no slash at the end, so add one when it is missing.
-	size_t rootLen = strlen(pathroot);
-	bool needSlash = rootLen != 0 && pathroot[rootLen - 1] != '/';
-	snprintf(dbPath, sizeof(dbPath), "%s%s%s", pathroot, needSlash ? "/" : "", path);
-	int mkdirResult = mkdir(dbPath, 0755);
-	debug("Creating Folder Path: %s (result %d)", dbPath, mkdirResult);
+	snprintf(dbPath, sizeof(dbPath), "%s/%s", pathroot, path);
+	mkdir(dbPath, 0755);
+	debug("Creating Folder Path: %s", dbPath);
 #else
     debug("Creating Folder Path: %s", path);
     struct stat info;
@@ -112,14 +108,10 @@ void _psCreateFolder(const char *path)
  */
 const char *_psGetUserFilesFolder()
 {
-#ifdef __APPLE__
-	return GetMacOSUserFilesFolder();
-#else
     static char szUserFiles[256];
     strcpy(szUserFiles, "userfiles");
     _psCreateFolder(szUserFiles);
     return szUserFiles;
-#endif
 }
 
 /*
@@ -578,15 +570,6 @@ psSelectDevice()
             FrontEndMenuManager.m_nPrefsWindowed = 0;
         }
 
-#if defined ANDROID
-        // The game runs in landscape only. The phone can report a portrait size.
-        if(FrontEndMenuManager.m_nPrefsWidth < FrontEndMenuManager.m_nPrefsHeight){
-            RwInt32 t = FrontEndMenuManager.m_nPrefsWidth;
-            FrontEndMenuManager.m_nPrefsWidth = FrontEndMenuManager.m_nPrefsHeight;
-            FrontEndMenuManager.m_nPrefsHeight = t;
-        }
-#endif
-
         // Find the videomode that best fits what we got from the settings file
         RwInt32 bestFsMode = -1;
         RwInt32 bestWidth = -1;
@@ -611,25 +594,8 @@ psSelectDevice()
         }
 
         if(bestFsMode < 0){
-#if defined ANDROID
-            // A phone has one screen and it can rotate, so the saved size may
-            // not match the mode list. Use the largest mode, or the current
-            // screen mode. Never stop the game here.
-            RwInt32 bestArea = 0;
-            for(GcurSelVM = 0; GcurSelVM < RwEngineGetNumVideoModes(); GcurSelVM++){
-                RwEngineGetVideoModeInfo(&vm, GcurSelVM);
-                if((vm.flags & rwVIDEOMODEEXCLUSIVE) && (vm.width * vm.height) > bestArea){
-                    bestArea = vm.width * vm.height;
-                    bestFsMode = GcurSelVM;
-                }
-            }
-            if(bestFsMode < 0)
-                bestFsMode = 0; // keep the current screen mode
-            Logger::Log("Video mode: saved size did not match, using mode %d", bestFsMode);
-#else
             printf("WARNING: Cannot find desired video mode, selecting device cancelled\n");
             return FALSE;
-#endif
         }
         GcurSelVM = bestFsMode;
 
@@ -653,8 +619,7 @@ psSelectDevice()
 #endif
 
 #ifndef PS2_MENU
-    if (!useDefault)
-        FrontEndMenuManager.m_nCurrOption = 0;
+    FrontEndMenuManager.m_nCurrOption = 0;
 #endif
 
     /* Set up the video mode and set the apps window
@@ -688,22 +653,6 @@ psSelectDevice()
 
 		PSGLOBAL(fullScreen) = TRUE;
 	}
-#if defined ANDROID
-	else
-	{
-		// No full screen mode. Use the real screen size in landscape.
-		SDL_DisplayMode curMode;
-		if(SDL_GetCurrentDisplayMode(0, &curMode) == 0 && curMode.w > 0 && curMode.h > 0){
-			RwInt32 w = curMode.w;
-			RwInt32 h = curMode.h;
-			if(w < h){ RwInt32 t = w; w = h; h = t; }
-			RsGlobal.maximumWidth = w;
-			RsGlobal.maximumHeight = h;
-			RsGlobal.width = w;
-			RsGlobal.height = h;
-		}
-	}
-#endif
 #else
     RsGlobal.maximumWidth = FrontEndMenuManager.m_nPrefsWidth;
     RsGlobal.maximumHeight = FrontEndMenuManager.m_nPrefsHeight;
@@ -753,14 +702,10 @@ void _InputInitialiseJoys()
     } else {
 #if defined ANDROID
         const char* pathRoot = getenv("STORAGE_ROOT");
-        if (pathRoot == nil) pathRoot = "";
         char SDL_GAMEPAD_DB_PATH[MAX_PATH];
         snprintf(SDL_GAMEPAD_DB_PATH, sizeof(SDL_GAMEPAD_DB_PATH), "%s%s", pathRoot, "gamecontrollerdb.txt");
 #else
-        char bundledPath[FILEMGR_PATH_SIZE];
-        const char* SDL_GAMEPAD_DB_PATH = CFileMgr::ResolveBundledGameFile(
-            "gamecontrollerdb.txt", bundledPath, sizeof(bundledPath)) ?
-            bundledPath : "gamecontrollerdb.txt";
+        const char* SDL_GAMEPAD_DB_PATH = "gamecontrollerdb.txt";
 #endif
         if (SDL_GameControllerAddMappingsFromFile(SDL_GAMEPAD_DB_PATH) <= 0) {
             debug ("You don't seem to have copied %s file from reVC/gamefiles "
@@ -831,24 +776,6 @@ bool _InputMouseNeedsExclusive()
 	return !(vm.flags & rwVIDEOMODEEXCLUSIVE) || lastCursorMode == GLFW_CURSOR_HIDDEN;
 #endif
     return false;
-}
-
-// Relative mouse support: the game derives deltas from polled positions,
-// but confined positions stall at window/monitor edges. Accumulate the true
-// deltas from the motion events instead; the game consumes them once per frame.
-static bool mouseRelativeMode = false;
-static int mouseRelX = 0, mouseRelY = 0;
-
-bool _InputMouseIsRelative(void)
-{
-    return mouseRelativeMode;
-}
-
-void _InputConsumeMouseRelative(int *dx, int *dy)
-{
-    *dx = mouseRelX;
-    *dy = mouseRelY;
-    mouseRelX = mouseRelY = 0;
 }
 
 void psPostRWinit(void)
@@ -1335,12 +1262,9 @@ cursorEnterCB(int entered) {
     PSGLOBAL(cursorIsInWindow) = !!entered;
 }
 
-void windowFocusCB(int focused) {
+void
+windowFocusCB(int focused) {
     WindowFocused = !!focused;
-    if (!focused) {
-        // deltas accumulated while unfocused must not fire on refocus
-        mouseRelX = mouseRelY = 0;
-    }
 }
 
 void
@@ -1351,18 +1275,14 @@ windowIconifyCB(int iconified) {
 void inputEventHandler() {
     SDL_Event event;
 
-    while (SDL_PollEvent(&event)) {
+    if (SDL_PollEvent(&event)) {
         switch (event.type) {
             case SDL_KEYDOWN:	/* fall-through */
             case SDL_KEYUP:
                 keypressCB(event.key.keysym.sym, event.type, 0);
                 break;
 
-            case SDL_MOUSEMOTION:
-                cursorCB(event.motion.x, event.motion.y);
-                mouseRelX += event.motion.xrel;
-                mouseRelY += event.motion.yrel;
-                break;
+            case SDL_MOUSEMOTION: cursorCB(event.motion.x, event.motion.y); break;
             case SDL_MOUSEWHEEL: scrollCB(event.wheel.x, event.wheel.y); break;
 
             // note that SDL_CONTROLLERDEVICEADDED/REMOVED exists, but it did not work for me
@@ -1387,34 +1307,6 @@ void inputEventHandler() {
                 break;
         }
     }
-
-    // Grab the mouse during gameplay (GLFW_CURSOR_DISABLED equivalent):
-    // relative motion + pointer confinement, so the hidden cursor can't
-    // wander off to another monitor or stall at the window edge.
-    // The frontend needs absolute positions, so keep it free there.
-    bool wantRelative = gGameState == GS_PLAYING_GAME &&
-                        !FrontEndMenuManager.m_bMenuActive && !WindowIconified;
-    if (wantRelative != mouseRelativeMode) {
-        if (SDL_SetRelativeMouseMode(wantRelative ? SDL_TRUE : SDL_FALSE) == 0) {
-            mouseRelativeMode = wantRelative;
-            mouseRelX = mouseRelY = 0;
-            if (wantRelative) {
-                PSGLOBAL(cursorIsInWindow) = true;
-            } else {
-                int x, y;
-                SDL_GetMouseState(&x, &y);
-                PSGLOBAL(lastMousePos.x) = x;
-                PSGLOBAL(lastMousePos.y) = y;
-            }
-        } else {
-            // switch failed: never leave the menu with a grabbed pointer and
-            // garbage coordinates — release the grab and fall back to polling
-            SDL_SetWindowGrab(PSGLOBAL(window), SDL_FALSE);
-            SDL_ShowCursor(SDL_DISABLE);
-            mouseRelativeMode = false;
-        }
-    }
-    
 }
 
 /*
@@ -1426,20 +1318,24 @@ main(int argc, char *argv[])
     RwV2d pos;
     RwInt32 i;
 
-#if defined ANDROID
-    // The launcher passes the unpacked data folder as an environment variable.
-    // Keep a pointer to it so the log and crash report files can be written
-    // next to the game data.
-    Logger::Init();
-    StorageRootBuffer = getenv("STORAGE_ROOT");
-    Logger::SetStage("main() start");
-    Logger::Log("reVC main() start. Storage root: %s",
-               StorageRootBuffer ? StorageRootBuffer : "(not set)");
-    CrashHandler::SetupSignalHandlers();
-#endif
-
 #ifdef USE_CUSTOM_ALLOCATOR
     InitMemoryMgr();
+#endif
+
+#if defined ANDROID
+    // TouchControlsView (Java) owns all touch input and feeds it into
+    // CaptureTouchPad() as a virtual gamepad; don't let SDL additionally
+    // synthesize mouse clicks/motion from the same touches (that's what
+    // was making taps register as a mouse -- there is no mouse on Android).
+    SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
+
+    // The manifest already locks GameActivity to sensorLandscape, but SDL
+    // sets its own requested orientation at window-creation time (see
+    // SDLActivity.setOrientationBis(), called via JNI) based on this hint.
+    // With no hint at all it falls back to SCREEN_ORIENTATION_FULL_USER (or
+    // guesses from window w/h), which can override the manifest's lock back
+    // to portrait -- this is what was setting it, not the manifest failing.
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
 
     struct sigaction act;
@@ -1459,6 +1355,16 @@ main(int argc, char *argv[])
         if(strcmp(argv[i], "--dir") == 0 && i + 1 < argc) {
             const char *gamePath = argv[i+1];
             setenv("STORAGE_ROOT", gamePath, 1);
+#if defined ANDROID
+            // StorageRootBuffer is only ever assigned inside setGamePath()
+            // (AndroidMain.cpp), a JNI entry point nothing on this launcher
+            // actually calls -- so on Android it stayed NULL forever,
+            // breaking every one of its other readers (save files via
+            // _psCreateFolder() below, and the crash/debug logger in
+            // skel/android/logger/log.cpp), independently of the
+            // STORAGE_ROOT env var fallback CdStream_posix.cpp already had.
+            StorageRootBuffer = getenv("STORAGE_ROOT");
+#endif
         }
     }
 
@@ -1468,14 +1374,8 @@ main(int argc, char *argv[])
      */
     if( RsEventHandler(rsINITIALIZE, nil) == rsEVENTERROR )
     {
-#if defined ANDROID
-        Logger::Log("Start stopped: platform initialisation failed");
-#endif
         return FALSE;
     }
-#if defined ANDROID
-    Logger::SetStage("platform ready");
-#endif
 
     for(i=1; i<argc; i++)
     {
@@ -1499,18 +1399,12 @@ main(int argc, char *argv[])
      */
     if( rsEVENTERROR == RsEventHandler(rsRWINITIALIZE, &openParams) )
     {
-#if defined ANDROID
-        Logger::Log("Start stopped: RenderWare initialisation failed");
-#endif
         RsEventHandler(rsTERMINATE, nil);
 
         return 0;
     }
 
     psPostRWinit();
-#if defined ANDROID
-    Logger::SetStage("RenderWare ready");
-#endif
 
     ControlsManager.InitDefaultControlConfigMouse(MousePointerStateHelper.GetMouseSetUp());
 
@@ -1569,6 +1463,20 @@ main(int argc, char *argv[])
         SaveINIControllerSettings();
 #endif
     }
+
+#if defined ANDROID
+    // Action->button bindings (what Cross/Square/Circle/... actually *do*)
+    // only ever get set up when a physical SDL_GameController connects (see
+    // joysChangeCB() -> InitDefaultControlConfigJoyPad()). Our virtual pad
+    // never fires SDL_JOYDEVICEADDED, so without this, touching a face
+    // button correctly reaches AffectControllerStateOn_ButtonDown() but
+    // every GetControllerKeyAssociatedWithAction(ACTION, JOYSTICK) lookup in
+    // there comes back unbound and nothing happens -- sticks still work
+    // since movement writes PCTempJoyState.LeftStickX/Y directly, bypassing
+    // this table entirely, which is why only buttons were affected.
+    if (ControlsManager.ms_padButtonsInited == 0)
+        ControlsManager.InitDefaultControlConfigJoyPad(16);
+#endif
 
 #ifdef PS2_MENU
     int32 r = TheMemoryCard.CheckCardStateAtGameStartUp(CARD_ONE);
@@ -1637,11 +1545,6 @@ main(int argc, char *argv[])
 #endif
             if ( ForegroundApp )
             {
-#if defined ANDROID
-                // Cheap: the same step is not written again. It tells the
-                // watchdog that the main loop is still moving.
-                Logger::SetStage("game state %d", (int)gGameState);
-#endif
                 switch ( gGameState )
                 {
                     case GS_START_UP:
@@ -1975,6 +1878,97 @@ main(int argc, char *argv[])
 RwV2d leftStickPos;
 RwV2d rightStickPos;
 
+#if defined ANDROID
+// Polled from TouchControlsView (Java) to auto-hide the virtual controls
+// once a real gamepad takes over pad 0 -- gamepad1 is exactly the
+// SDL_GameController CaptureTouchPad()'s caller (CapturePad() below) yields
+// to when one is actually connected.
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_revc_game_TouchControlsView_nativeIsControllerConnected(JNIEnv *env, jobject obj)
+{
+    return gamepad1 != nullptr;
+}
+
+// Feeds the on-screen touch controls (TouchControls.cpp/TouchControlsView.java)
+// into the same CControllerState/PCTempJoyState a physical SDL_GameController
+// would, so every context that already handles gamepad input (driving, on
+// foot, menus, ...) picks it up for free -- no separate action mapping needed.
+//
+// Button semantics/indices below match CControllerConfigManager::MapIdToButtonId()'s
+// LIBRW_SDL2 branch exactly (ControllerConfig.cpp) -- that table, not this one, is
+// the actual source of truth for what each SDL_CONTROLLER_BUTTON_* ends up doing.
+void CaptureTouchPad(RwInt32 padID)
+{
+    if (ControlsManager.m_bFirstCapture == false) {
+        memcpy(&ControlsManager.m_OldState, &ControlsManager.m_NewState, sizeof(ControlsManager.m_NewState));
+    } else {
+        memset(&ControlsManager.m_NewState, 0, sizeof(ControlsManager.m_NewState));
+        ControlsManager.m_bFirstCapture = false;
+    }
+
+    ControlsManager.m_NewState.numButtons = SDL_CONTROLLER_BUTTON_MAX - 1;
+    ControlsManager.m_NewState.id = -1;
+    ControlsManager.m_NewState.isGamepad = true;
+
+    memset(ControlsManager.m_NewState.mappedButtons, 0, sizeof(ControlsManager.m_NewState.mappedButtons));
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_B]           = g_TouchState.circle;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_A]           = g_TouchState.cross;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_X]           = g_TouchState.square;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_Y]           = g_TouchState.triangle;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_LEFTSHOULDER]  = g_TouchState.leftShoulder1;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_RIGHTSHOULDER] = g_TouchState.rightShoulder1;
+    ControlsManager.m_NewState.mappedButtons[15]                                = g_TouchState.leftShoulder2;  // L2
+    ControlsManager.m_NewState.mappedButtons[16]                                = g_TouchState.rightShoulder2; // R2
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_BACK]        = g_TouchState.select;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_START]       = g_TouchState.start;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_LEFTSTICK]   = g_TouchState.leftStickClick;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_RIGHTSTICK]  = g_TouchState.rightStickClick;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_DPAD_UP]     = g_TouchState.dpadUp;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_DPAD_DOWN]   = g_TouchState.dpadDown;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_DPAD_LEFT]   = g_TouchState.dpadLeft;
+    ControlsManager.m_NewState.mappedButtons[SDL_CONTROLLER_BUTTON_DPAD_RIGHT]  = g_TouchState.dpadRight;
+
+    CPad *pad = CPad::GetPad(padID);
+
+    if (Abs(g_TouchState.leftX) > ControlsManager.m_lStickDeadzone)
+        pad->PCTempJoyState.LeftStickX = (int32)(g_TouchState.leftX * 128.0f * ControlsManager.m_lStickSensX);
+
+    if (Abs(g_TouchState.leftY) > ControlsManager.m_lStickDeadzone)
+        pad->PCTempJoyState.LeftStickY = (int32)(g_TouchState.leftY * 128.0f * ControlsManager.m_lStickSensY);
+
+    if (Abs(g_TouchState.rightX) > ControlsManager.m_rStickDeadzone)
+        pad->PCTempJoyState.RightStickX = (int32)(g_TouchState.rightX * 128.0f * ControlsManager.m_rStickSensX);
+
+    if (Abs(g_TouchState.rightY) > ControlsManager.m_rStickDeadzone)
+        pad->PCTempJoyState.RightStickY = (int32)(g_TouchState.rightY * 128.0f * ControlsManager.m_rStickSensY);
+
+    // Frontend menus support real mouse hover/click (see cursorCB() above for
+    // the desktop equivalent this mirrors); let a tap on a menu item work
+    // directly, not just the D-Pad. UpdateMouse() (called earlier this same
+    // frame, before CapturePad()) already overwrote these from the -- empty,
+    // since touches don't reach SDL's own mouse emulation here -- real mouse
+    // state, so it's safe to override them again right here.
+    if (FrontEndMenuManager.m_bMenuActive) {
+        FrontEndMenuManager.m_nMouseTempPosX = (int32)g_TouchState.menuMouseX;
+        FrontEndMenuManager.m_nMouseTempPosY = (int32)g_TouchState.menuMouseY;
+        CPad::NewMouseControllerState.LMB = g_TouchState.menuMouseDown;
+    }
+
+    // This is the step the very first version of this function was missing:
+    // without it, mappedButtons[] is updated but never actually turned into
+    // button-down/up actions -- which is also how the frontend menu reads
+    // its own navigation input (see HandlePadButtonDown/Up in events.cpp,
+    // which branch on FrontEndMenuManager.m_bMenuActive). Skipping this call
+    // is why touch buttons previously did nothing in the menu *or* in game.
+    RsPadButtonStatus bs;
+    bs.padID = padID;
+    if (CPad::m_bMapPadOneToPadTwo)
+        bs.padID = 1;
+    RsPadEventHandler(rsPADBUTTONUP,   (void *)&bs);
+    RsPadEventHandler(rsPADBUTTONDOWN, (void *)&bs);
+}
+#endif
+
 void CapturePad(RwInt32 padID)
 {
     static SDL_GameController* gamepad = nullptr;
@@ -1985,6 +1979,17 @@ void CapturePad(RwInt32 padID)
         gamepad = gamepad2;
     else
         assert("invalid padID");
+
+#if defined ANDROID
+    // No physical controller connected -- drive input from the on-screen
+    // touch controls instead. If a real gamepad *is* connected, prefer it
+    // and let the normal path below handle it.
+    if (gamepad == nullptr) {
+        if (padID == 0)
+            CaptureTouchPad(padID);
+        return;
+    }
+#endif
 
     if (gamepad == nullptr)
         return;
