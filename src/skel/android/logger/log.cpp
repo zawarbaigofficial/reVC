@@ -9,6 +9,7 @@
 #include "AndroidMain.h"
 
 #include <android/log.h>
+#include <fcntl.h>
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -29,7 +30,7 @@ const long kMaxLogSize = 512 * 1024;
 
 char g_logPath[kPathSize];
 FILE* g_logFile = nullptr;
-FILE* g_crashFile = nullptr;
+int g_crashFd = -1;
 pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 bool g_initTried = false;
 bool g_watchdogStarted = false;
@@ -65,28 +66,34 @@ void CutNewlines(char* text)
         text[--len] = '\0';
 }
 
-// Opens "<dir>/<name>". Returns nil and leaves outPath alone on failure.
-FILE* OpenUnder(const char* dir, const char* name, const char* mode, char* outPath)
-{
-    if (dir == nullptr || dir[0] == '\0')
-        return nullptr;
-
-    char path[kPathSize];
-    snprintf(path, sizeof(path), "%s/%s", dir, name);
-    FILE* file = fopen(path, mode);
-    if (file != nullptr) {
-        strncpy(outPath, path, kPathSize - 1);
-        outPath[kPathSize - 1] = '\0';
-    }
-    return file;
-}
-
 // The log lives next to the game data. If that does not work, use the app
 // folder, then the storage root.
 const char* const kFallbackDirs[] = {
         "/storage/emulated/0",
         "/data/local/tmp",
 };
+
+// Opens crash_log.txt in the same folder as log.txt, or in a fallback folder.
+void OpenCrashFile(const char* logDir)
+{
+    if (g_crashFd >= 0)
+        return;
+
+    const char* dirs[2] = {logDir, kFallbackDirs[0]};
+    for (int i = 0; i < 2; i++) {
+        const char* dir = dirs[i];
+        if (dir == nullptr || dir[0] == '\0')
+            continue;
+
+        char path[kPathSize];
+        snprintf(path, sizeof(path), "%s/crash_log.txt", dir);
+        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (fd >= 0) {
+            g_crashFd = fd;
+            return;
+        }
+    }
+}
 
 void* WatchdogThread(void*)
 {
@@ -187,6 +194,13 @@ void Init()
         WriteHeader();
         g_stageTime = time(nullptr);
         g_warnTime = 0;
+
+        // Open the crash file now, because a crash can come at any time and
+        // the handler cannot open a file.
+        const char* crashDir = getenv("STORAGE_ROOT");
+        if (crashDir == nullptr || crashDir[0] == '\0')
+            crashDir = getenv("LOG_DIR");
+        OpenCrashFile(crashDir);
     }
 
     g_initTried = true;
@@ -251,19 +265,15 @@ void CrashLog(const char* fmt, ...)
 
     pthread_mutex_lock(&g_lock);
 
-    if (g_crashFile == nullptr) {
-        const char* root = getenv("STORAGE_ROOT");
-        const char* appDir = getenv("LOG_DIR");
-        char crashPath[kPathSize];
-        if (root != nullptr && root[0] != '\0')
-            g_crashFile = OpenUnder(root, "crash_log.txt", "w", crashPath);
-        if (g_crashFile == nullptr && appDir != nullptr && appDir[0] != '\0')
-            g_crashFile = OpenUnder(appDir, "crash_log.txt", "w", crashPath);
-        if (g_crashFile == nullptr)
-            g_crashFile = OpenUnder(kFallbackDirs[0], "crash_log.txt", "w", crashPath);
+    if (g_crashFd >= 0) {
+        char stamp[16];
+        Stamp(stamp, sizeof(stamp));
+        char line[kLineSize];
+        snprintf(line, sizeof(line), "[%s] %s\n", stamp, message);
+        ssize_t ignored = write(g_crashFd, line, strlen(line));
+        (void)ignored;
     }
 
-    WriteLine(g_crashFile, "", message);
     WriteLine(g_logFile, "CRASH", message);
 
     pthread_mutex_unlock(&g_lock);
@@ -294,6 +304,17 @@ void SetStage(const char* fmt, ...)
     }
 
     pthread_mutex_unlock(&g_lock);
+}
+
+void RawLine(const char* text)
+{
+    if (g_crashFd < 0)
+        return;
+
+    ssize_t ignored = write(g_crashFd, text, strlen(text));
+    (void)ignored;
+    ignored = write(g_crashFd, "\n", 1);
+    (void)ignored;
 }
 
 const char* FilePath()

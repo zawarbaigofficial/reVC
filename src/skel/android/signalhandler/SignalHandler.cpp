@@ -6,84 +6,97 @@
 
 #include "SignalHandler.h"
 #include "../logger/log.h"
-#include "StackTrace.h"
 
 #include <csignal>
+#include <dlfcn.h>
+#include <stdarg.h>
+#include <unwind.h>
+#include <stdio.h>
 #include <string.h>
 #include <time.h>
 #include <ucontext.h>
 #include <unistd.h>
 
-extern int16 g_usLastProcessedModelIndexAutomobile;
-extern int g_iLastProcessedModelIndexAutoEnt;
-
-extern int g_iLastProcessedSkinCollision;
-extern int g_iLastProcessedEntityCollision;
-extern char lastFile[123];
-extern int g_iLastRenderedObject;
-extern int lastNvEvent;
-extern CVector lastPos;
-char g_iLastBlock[123];
-char streamimgState[255];
+extern uintptr_t g_libREVC;
 
 namespace CrashHandler {
     static struct sigaction oldHandlers[4]; // 0: SEGV, 1: ABRT, 2: FPE, 3: BUS
+    static char altStack[64 * 1024];
 
-    void PrintBuildCrashInfo()
+    // One line to crash_log.txt. Uses a stack buffer and write() only, so it
+    // works when the app is failing and no other thread can help.
+    static void Raw(const char* fmt, ...)
     {
-        time_t currentTime = time(nullptr);
-        tm* timeInfo = localtime(&currentTime);
+        char line[512];
+        va_list arg;
+        va_start(arg, fmt);
+        vsnprintf(line, sizeof(line), fmt, arg);
+        va_end(arg);
+        Logger::RawLine(line);
+    }
 
-        Logger::CrashLog("Crash time: %d:%d:%d %d:%d:%d", timeInfo->tm_mday, timeInfo->tm_mon, timeInfo->tm_year, timeInfo->tm_hour, timeInfo->tm_min, timeInfo->tm_sec);
-        Logger::CrashLog("Build times: %s %s. ABI: %s", __TIME__, __DATE__, (ANDROID_x32 ? "armeabi-v7a" : "arm64-v8a"));
-        Logger::CrashLog("Last processed auto and entity: %d %d", g_usLastProcessedModelIndexAutomobile, g_iLastProcessedModelIndexAutoEnt);
-        Logger::CrashLog("Last rendered object: %d", g_iLastRenderedObject);
+    static int frameCount = 0;
+
+    static _Unwind_Reason_Code TraceFrame(_Unwind_Context* context, void* arg)
+    {
+        uintptr_t pc = (uintptr_t)_Unwind_GetIP(context);
+        if (pc == 0)
+            return _URC_NO_REASON;
+
+        Dl_info info;
+        if (dladdr((void*)pc, &info) != 0 && info.dli_sname != nullptr)
+            Raw("  %d: +0x%lx %s", frameCount, (unsigned long)(pc - g_libREVC), info.dli_sname);
+        else
+            Raw("  %d: +0x%lx", frameCount, (unsigned long)(pc - g_libREVC));
+
+        return ++frameCount >= 30 ? _URC_END_OF_STACK : _URC_NO_REASON;
+    }
+
+    static void PrintBacktrace()
+    {
+        frameCount = 0;
+        Raw("Backtrace. Addresses are offsets in librevc.so.");
+        _Unwind_Backtrace(TraceFrame, nullptr);
     }
 
     void SignalHandler(int signum, siginfo_t* info, void* contextPtr) {
         auto* context = static_cast<ucontext_t*>(contextPtr);
 
-        struct sigaction* oldHandler = nullptr;
         const char* signalName = nullptr;
-
         switch (signum) {
-            case SIGSEGV:
-                oldHandler = &oldHandlers[0];
-                signalName = "SIGSEGV";
-                Logger::CrashLog(" ");
-                break;
-            case SIGABRT:
-                oldHandler = &oldHandlers[1];
-                signalName = "SIGABRT";
-                Logger::CrashLog(" ");
-                break;
-            case SIGFPE:
-                oldHandler = &oldHandlers[2];
-                signalName = "SIGFPE";
-                break;
-            case SIGBUS:
-                oldHandler = &oldHandlers[3];
-                signalName = "SIGBUS";
-                break;
-            default:
-                Logger::CrashLog("Unhandled signal: %d", signum);
-                return;
+            case SIGSEGV: signalName = "SIGSEGV"; break;
+            case SIGABRT: signalName = "SIGABRT"; break;
+            case SIGFPE:  signalName = "SIGFPE";  break;
+            case SIGBUS:  signalName = "SIGBUS";  break;
+            default:      signalName = "unknown"; break;
         }
 
-        (void)oldHandler;
+        Raw(" ");
+        Raw("Crash: %s. Fault address: %p", signalName, info ? info->si_addr : nullptr);
 
-        PrintBuildCrashInfo();
-        Logger::CrashLog("%s | Fault address: 0x%X", signalName, info->si_addr);
-        PRINT_CRASH_STATES(context);
-        CStackTrace::printBacktrace();
+#if defined(__arm__)
+        Raw("pc: +0x%lx lr: +0x%lx",
+            (unsigned long)(context->uc_mcontext.arm_pc - g_libREVC),
+            (unsigned long)(context->uc_mcontext.arm_lr - g_libREVC));
+#else
+        Raw("pc: +0x%lx lr: +0x%lx",
+            (unsigned long)(context->uc_mcontext.pc - g_libREVC),
+            (unsigned long)(context->uc_mcontext.regs[30] - g_libREVC));
+#endif
 
-        // Returning from the handler would run the faulty code again and hang
-        // the app. Stop here: the report is on disk and the launcher shows it
-        // on the next start.
+        PrintBacktrace();
+
+        // The app must not go back to the bad code: the report is on disk now.
         _exit(1);
     }
 
     void SetupSignalHandlers() {
+        // A stack overflow leaves no room on the normal stack for this handler.
+        stack_t stack {};
+        stack.ss_sp = altStack;
+        stack.ss_size = sizeof(altStack);
+        sigaltstack(&stack, nullptr);
+
         struct {
             int signal;
             int index;
@@ -98,7 +111,7 @@ namespace CrashHandler {
             struct sigaction act {};
             act.sa_sigaction = SignalHandler;
             sigemptyset(&act.sa_mask);
-            act.sa_flags = SA_SIGINFO;
+            act.sa_flags = SA_SIGINFO | SA_ONSTACK;
             sigaction(s.signal, &act, &oldHandlers[s.index]);
         }
     }

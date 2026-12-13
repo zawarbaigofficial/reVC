@@ -23,6 +23,10 @@ namespace Logger {
     // if the game stopped moving.
     void SetStage(const char* fmt, ...);
 
+    // Writes one line to crash_log.txt with write(). It takes no lock and
+    // uses no buffer, so the signal handler can call it during a crash.
+    void RawLine(const char* text);
+
     // Path of log.txt, or "" when no file is open.
     const char* FilePath();
 }
