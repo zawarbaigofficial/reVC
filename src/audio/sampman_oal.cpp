@@ -930,6 +930,7 @@ cSampleManager::Initialise(void)
 
 		for ( int32 i = 0; i < TOTAL_STREAMED_SOUNDS; i++ )
 		{	
+			debug("streamed sound %d/%d: %s\n", i, TOTAL_STREAMED_SOUNDS, StreamedNameTable[i]);
 			if ( aStream[0] && (
 #ifdef PS2_AUDIO_PATHS
 				aStream[0]->Open(PS2StreamedNameTable[i], IsThisTrackAt16KHz(i) ? 16000 : 32000) || 
@@ -943,6 +944,7 @@ cSampleManager::Initialise(void)
 			} else
 				USERERROR("Can't open '%s'\n", StreamedNameTable[i]);
 		}
+		debug("All streamed sound lengths are ready\n");
 #ifdef AUDIO_CACHE
 		cacheFile = fcaseopen("audio\\sound.cache", "wb");
 		if(cacheFile) {
@@ -956,6 +958,7 @@ cSampleManager::Initialise(void)
 #endif
 
 	{
+		debug("Loading sample banks\n");
 		if ( !InitialiseSampleBanks() )
 		{
 			Terminate();

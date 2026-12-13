@@ -23,6 +23,10 @@
 #include <queue>
 #include <utility>
 
+#ifdef ANDROID
+#include <logger/log.h>
+#endif
+
 #ifdef MULTITHREADED_AUDIO
 #include <iostream>
 #include <thread>
@@ -1241,6 +1245,9 @@ CStream::CStream(ALuint *sources, ALuint (&buffers)[NUM_STREAMBUFFERS]) :
 
 bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 {
+#ifdef ANDROID
+	Logger::SetStage("audio stream: %s", filename);
+#endif
 	if (IsOpened()) return false;
 
 #ifdef MULTITHREADED_AUDIO
@@ -1272,6 +1279,9 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 	}
 		
 	DEV("Stream %s\n", m_aFilename);
+#ifdef ANDROID
+	Logger::SetStage("audio stream file: %s", m_aFilename);
+#endif
 
 	if (!strcasecmp(&m_aFilename[strlen(m_aFilename) - strlen(".wav")], ".wav"))
 #ifdef AUDIO_OAL_USE_SNDFILE

@@ -83,6 +83,7 @@
 
         <activity
             android:name=".MainActivity"
+            android:screenOrientation="sensorLandscape"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -93,6 +94,7 @@
 
         <activity
             android:name="org.libsdl.app.SDLActivity"
+            android:screenOrientation="sensorLandscape"
             android:alwaysRetainTaskState="true"
             android:launchMode="singleInstance"
             android:hardwareAccelerated="true"

@@ -86,9 +86,12 @@ void _psCreateFolder(const char *path)
 	const char* pathroot = StorageRootBuffer ? StorageRootBuffer : getenv("STORAGE_ROOT");
 	if (pathroot == nil) pathroot = "";
 	char dbPath[1024];
-	snprintf(dbPath, sizeof(dbPath), "%s%s", pathroot, path);
-	mkdir(dbPath, 0755);
-	debug("Creating Folder Path: %s", dbPath);
+	// The root has no slash at the end, so add one when it is missing.
+	size_t rootLen = strlen(pathroot);
+	bool needSlash = rootLen != 0 && pathroot[rootLen - 1] != '/';
+	snprintf(dbPath, sizeof(dbPath), "%s%s%s", pathroot, needSlash ? "/" : "", path);
+	int mkdirResult = mkdir(dbPath, 0755);
+	debug("Creating Folder Path: %s (result %d)", dbPath, mkdirResult);
 #else
     debug("Creating Folder Path: %s", path);
     struct stat info;
