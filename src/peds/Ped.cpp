@@ -9353,6 +9353,10 @@ void
 CPed::WarpPedIntoCar(CVehicle *car)
 {
 	bInVehicle = true;
+	if (IsPlayer()) {
+		CTimer::SetTimeScale(1.0f);
+		((CPlayerPed*)this)->ClearAdrenaline();
+	}
 	m_pMyVehicle = car;
 	m_pMyVehicle->RegisterReference((CEntity **) &m_pMyVehicle);
 	m_carInObjective = car;

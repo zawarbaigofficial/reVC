@@ -4529,6 +4529,10 @@ CPed::SetExitCar(CVehicle *veh, uint32 wantedDoorNode)
 void
 CPed::ExitCar(void)
 {
+	if (IsPlayer()) {
+		CTimer::SetTimeScale(1.0f);
+		((CPlayerPed*)this)->ClearAdrenaline();
+	}
 	if (!m_pVehicleAnim) {
 		if (InVehicle()) {
 			if (m_pMyVehicle->IsBike()) {
