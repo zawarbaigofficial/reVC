@@ -15,6 +15,8 @@
 #include "PlayerInfo.h"
 #include "CutsceneMgr.h"
 #include "General.h"
+#include "Ped.h"
+#include "Fluff.h"
 
 TouchPadState g_TouchState = {};
 
@@ -52,14 +54,38 @@ extern void WantedLevelUpCheat();
 extern void VehicleCheat(int model);
 extern void BlowUpCarsCheat();
 extern void SunnyWeatherCheat();
+extern void ExtraSunnyWeatherCheat();
+extern void CloudyWeatherCheat();
 extern void RainyWeatherCheat();
 extern void FoggyWeatherCheat();
+extern void FastWeatherCheat();
 extern void FastTimeCheat();
 extern void SlowTimeCheat();
 extern void ChittyChittyBangBangCheat();
 extern void StrongGripCheat();
 extern void DoChicksWithGunsCheat();
 extern void SuicideCheat();
+extern void MoneyCheat();
+extern void TrafficLightsCheat();
+extern void MadCarsCheat();
+extern void PinkCarsCheat();
+extern void BlackCarsCheat();
+extern void OnlyRenderWheelsCheat();
+extern void DoShowChaseStatCheat();
+extern void ChangePlayerCheat();
+extern void MayhemCheat();
+extern void EverybodyAttacksPlayerCheat();
+extern void PickUpChicksCheat();
+extern void SpecialCarCheats();
+extern void FlyingFishCheat();
+extern void FannyMagnetCheat();
+extern void BackToTheFuture();
+extern void NoSeaBedCheat();
+extern void RenderWaterLayersCheat();
+extern void KangarooCheat();
+extern void AllCarsHeliCheat();
+extern void WallClimbingCheat();
+extern void ChangePlayerModel(const char*);
 
 JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeApplyCheat(JNIEnv *env, jobject obj, jint cheat)
 {
@@ -75,14 +101,59 @@ JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeApplyCheat(JNIEnv *env, 
 		case 8:  VehicleCheat(MI_RHINO); break;
 		case 9:  BlowUpCarsCheat(); break;
 		case 10: SunnyWeatherCheat(); break;
-		case 11: RainyWeatherCheat(); break;
-		case 12: FoggyWeatherCheat(); break;
-		case 13: FastTimeCheat(); break;
-		case 14: SlowTimeCheat(); break;
-		case 15: ChittyChittyBangBangCheat(); break;
-		case 16: StrongGripCheat(); break;
-		case 17: DoChicksWithGunsCheat(); break;
-		case 18: SuicideCheat(); break;
+		case 11: ExtraSunnyWeatherCheat(); break;
+		case 12: CloudyWeatherCheat(); break;
+		case 13: RainyWeatherCheat(); break;
+		case 14: FoggyWeatherCheat(); break;
+		case 15: FastWeatherCheat(); break;
+		case 16: FastTimeCheat(); break;
+		case 17: SlowTimeCheat(); break;
+		case 18: ChittyChittyBangBangCheat(); break;
+		case 19: StrongGripCheat(); break;
+		case 20: DoChicksWithGunsCheat(); break;
+		case 21: SuicideCheat(); break;
+		case 22: MoneyCheat(); break;
+		case 23: VehicleCheat(MI_BLOODRA); break;
+		case 24: VehicleCheat(MI_ROMERO); break;
+		case 25: VehicleCheat(MI_LOVEFIST); break;
+		case 26: VehicleCheat(MI_TRASH); break;
+		case 27: VehicleCheat(MI_BLOODRB); break;
+		case 28: VehicleCheat(MI_SABRETUR); break;
+		case 29: VehicleCheat(MI_CADDY); break;
+		case 30: VehicleCheat(MI_HOTRINA); break;
+		case 31: VehicleCheat(MI_HOTRINB); break;
+		case 32: TrafficLightsCheat(); break;
+		case 33: MadCarsCheat(); break;
+		case 34: PinkCarsCheat(); break;
+		case 35: BlackCarsCheat(); break;
+		case 36: OnlyRenderWheelsCheat(); break;
+		case 37: DoShowChaseStatCheat(); break;
+		case 38: ChangePlayerCheat(); break;
+		case 39: MayhemCheat(); break;
+		case 40: EverybodyAttacksPlayerCheat(); break;
+		case 41: PickUpChicksCheat(); break;
+		case 42: SpecialCarCheats(); break;
+		case 43: FlyingFishCheat(); break;
+		case 44: FannyMagnetCheat(); break;
+		case 45: BackToTheFuture(); break;
+		case 46: NoSeaBedCheat(); break;
+		case 47: RenderWaterLayersCheat(); break;
+		case 48: KangarooCheat(); break;
+		case 49: AllCarsHeliCheat(); break;
+		case 50: WallClimbingCheat(); break;
+		case 51: CSmokeTrails::CigOn = !CSmokeTrails::CigOn; break;
+		case 52: gfTommyFatness = 0.26f; break;
+		case 53: gfTommyFatness = -0.3f; break;
+		case 54: ChangePlayerModel("igbuddy"); break;
+		case 55: ChangePlayerModel("igcandy"); break;
+		case 56: ChangePlayerModel("igken"); break;
+		case 57: ChangePlayerModel("ighlary"); break;
+		case 58: ChangePlayerModel("igjezz"); break;
+		case 59: ChangePlayerModel("igphil"); break;
+		case 60: ChangePlayerModel("igsonny"); break;
+		case 61: ChangePlayerModel("igmerc"); break;
+		case 62: ChangePlayerModel("igdick"); break;
+		case 63: ChangePlayerModel("igdiaz"); break;
 		default: break;
 	}
 }

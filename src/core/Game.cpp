@@ -49,7 +49,7 @@
 #include "Phones.h"
 #include "Pickups.h"
 #include "Plane.h"
-#include "PlayerSkin.h"
+#include "PlayerPed.h"
 #include "Population.h"
 #include "Radar.h"
 #include "Record.h"
@@ -844,6 +844,14 @@ void CGame::InitialiseWhenRestarting(void)
 void CGame::Process(void) 
 {
 	CPad::UpdatePads();
+
+	// Keep vehicle gameplay at normal speed: entering a car must not carry
+	// over a slow-motion (adrenaline) time scale from on foot.
+	if (FindPlayerPed() && FindPlayerPed()->InVehicle()) {
+		CTimer::SetTimeScale(1.0f);
+		if (FindPlayerPed()->m_bAdrenalineActive)
+			FindPlayerPed()->ClearAdrenaline();
+	}
 #ifdef USE_CUSTOM_ALLOCATOR
 	ProcessTidyUpMemory();
 #endif
