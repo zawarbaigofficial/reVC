@@ -49,6 +49,7 @@
 #include "Phones.h"
 #include "Pickups.h"
 #include "Plane.h"
+#include "PlayerSkin.h"
 #include "PlayerPed.h"
 #include "Population.h"
 #include "Radar.h"
