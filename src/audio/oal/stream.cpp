@@ -588,7 +588,9 @@ public:
 	uint32 GetSampleCount()
 	{
 		if ( !IsOpened() || m_bFileNotOpenedYet ) return 0;
-		return mpg123_length(m_pMH);
+		off_t len = mpg123_length(m_pMH);
+		if ( len <= 0 ) return 0;
+		return (uint32)len;
 	}
 	
 	uint32 GetSampleRate()
@@ -1259,17 +1261,38 @@ bool CStream::Open(const char* filename, uint32 overrideSampleRate)
 	m_nLoopCount = 1;
 
 // Be case-insensitive on linux (from https://github.com/OneSadCookie/fcaseopen/)
-#if !defined(_WIN32)
+#if defined(ANDROID)
+	// Full paths (for example the user MP3 folder in VCDATA) already have the
+	// real spelling from the folder scan. Use them as they are, because the
+	// game changes its working folder during play.
+	if (filename[0] == '/') {
+		strncpy(m_aFilename, filename, sizeof(m_aFilename) - 1);
+		m_aFilename[sizeof(m_aFilename) - 1] = '\0';
+	} else {
+		char *real = casepath(filename);
+		if (real) {
+			strncpy(m_aFilename, real, sizeof(m_aFilename) - 1);
+			m_aFilename[sizeof(m_aFilename) - 1] = '\0';
+			free(real);
+		} else {
+			strncpy(m_aFilename, filename, sizeof(m_aFilename) - 1);
+			m_aFilename[sizeof(m_aFilename) - 1] = '\0';
+		}
+	}
+#elif !defined(_WIN32)
 	char *real = casepath(filename);
 	if (real) {
-		strcpy(m_aFilename, real);
+		strncpy(m_aFilename, real, sizeof(m_aFilename) - 1);
+		m_aFilename[sizeof(m_aFilename) - 1] = '\0';
 		free(real);
 	} else {
-#else
-	{
-#endif
-		strcpy(m_aFilename, filename);
+		strncpy(m_aFilename, filename, sizeof(m_aFilename) - 1);
+		m_aFilename[sizeof(m_aFilename) - 1] = '\0';
 	}
+#else
+	strncpy(m_aFilename, filename, sizeof(m_aFilename) - 1);
+	m_aFilename[sizeof(m_aFilename) - 1] = '\0';
+#endif
 		
 	DEV("Stream %s\n", m_aFilename);
 
@@ -1333,8 +1356,20 @@ CStream::GetFileLengthMS(const char *filename, uint32 overrideSampleRate)
 	if ( filename == nil || filename[0] == '\0' )
 		return 0;
 
-	char name[128];
-#if !defined(_WIN32)
+	char name[512];
+#if defined(ANDROID)
+	if ( filename[0] == '/' ) {
+		strncpy(name, filename, sizeof(name) - 1);
+	} else {
+		char *real = casepath(filename);
+		if ( real ) {
+			strncpy(name, real, sizeof(name) - 1);
+			free(real);
+		} else {
+			strncpy(name, filename, sizeof(name) - 1);
+		}
+	}
+#elif !defined(_WIN32)
 	char *real = casepath(filename);
 	if ( real ) {
 		strncpy(name, real, sizeof(name) - 1);

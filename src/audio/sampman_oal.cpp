@@ -514,6 +514,112 @@ _ResolveLink(char const *path, char *out)
 #endif
 }
 
+#if defined(ANDROID)
+//
+// Finds user MP3 files in <VCDATA>/MP3 on Android. The folder name and the
+// .mp3 extension are not case sensitive. Full file paths are kept, because
+// the game changes its working folder during play.
+//
+static void
+_FindMP3s(void)
+{
+	const char *root = getenv("STORAGE_ROOT");
+	char rootDir[MAX_PATH];
+
+	if ( root != NULL && root[0] != '\0' ) {
+		strncpy(rootDir, root, sizeof(rootDir) - 1);
+		rootDir[sizeof(rootDir) - 1] = '\0';
+	} else if ( getcwd(rootDir, sizeof(rootDir)) == NULL ) {
+		return;
+	}
+
+	size_t rootLen = strlen(rootDir);
+	while ( rootLen > 1 && (rootDir[rootLen - 1] == '/' || rootDir[rootLen - 1] == '\\') )
+		rootDir[--rootLen] = '\0';
+
+	char mp3Dir[MAX_PATH];
+	mp3Dir[0] = '\0';
+
+	DIR *dir = opendir(rootDir);
+	if ( dir != NULL ) {
+		struct dirent *entry;
+		while ( (entry = readdir(dir)) != NULL ) {
+			if ( strcasecmp(entry->d_name, "MP3") != 0 )
+				continue;
+			char candidate[MAX_PATH + 256];
+			snprintf(candidate, sizeof(candidate), "%s/%s", rootDir, entry->d_name);
+			struct stat st;
+			if ( stat(candidate, &st) == 0 && S_ISDIR(st.st_mode) ) {
+				snprintf(mp3Dir, sizeof(mp3Dir), "%s/", candidate);
+				break;
+			}
+		}
+		closedir(dir);
+	}
+
+	if ( mp3Dir[0] == '\0' ) {
+		debug("MP3: folder %s/MP3 not found\n", rootDir);
+		return;
+	}
+
+	dir = opendir(mp3Dir);
+	if ( dir == NULL )
+		return;
+
+	tMP3Entry *pList = NULL;
+	tMP3Entry *pLast = NULL;
+	struct dirent *entry;
+	char filepath[MAX_PATH + 256];
+
+	while ( (entry = readdir(dir)) != NULL ) {
+		size_t nameLen = strlen(entry->d_name);
+		if ( nameLen < 5 || strcasecmp(entry->d_name + nameLen - 4, ".mp3") != 0 )
+			continue;
+
+		snprintf(filepath, sizeof(filepath), "%s%s", mp3Dir, entry->d_name);
+
+		struct stat st;
+		if ( stat(filepath, &st) != 0 || !S_ISREG(st.st_mode) )
+			continue;
+
+		uint32 total_ms = 0;
+		if ( aStream[0] != NULL && aStream[0]->Open(filepath) ) {
+			total_ms = aStream[0]->GetLengthMS();
+			aStream[0]->Close();
+		}
+		if ( total_ms == 0 && st.st_size > 0 )
+			total_ms = (uint32)(st.st_size / 16); // rough length if the MP3 header gives none
+		if ( total_ms == 0 )
+			continue;
+
+		tMP3Entry *e = new tMP3Entry;
+		if ( e == NULL )
+			break;
+
+		strncpy(e->aFilename, entry->d_name, sizeof(e->aFilename) - 1);
+		e->aFilename[sizeof(e->aFilename) - 1] = '\0';
+		e->nTrackLength = total_ms;
+		e->nTrackStreamPos = 0;
+		e->pNext = NULL;
+		e->pLinkPath = new char[strlen(filepath) + 1];
+		if ( e->pLinkPath != NULL )
+			strcpy(e->pLinkPath, filepath);
+
+		if ( pLast != NULL )
+			pLast->pNext = e;
+		else
+			pList = e;
+		pLast = e;
+		nNumMP3s++;
+	}
+	closedir(dir);
+
+	_pMP3List = pList;
+	strcpy(_mp3DirectoryPath, mp3Dir);
+
+	debug("MP3: found %u tracks in %s\n", nNumMP3s, _mp3DirectoryPath);
+}
+#else
 static void
 _FindMP3s(void)
 {
@@ -695,6 +801,7 @@ _FindMP3s(void)
 
 	FindClose(hFind);
 }
+#endif
 
 static void
 _DeleteMP3Entries(void)
