@@ -338,6 +338,12 @@ psInitialize(void)
 #ifndef PS2_MENU
     FrontEndMenuManager.LoadSettings();
 #endif
+#if defined ANDROID
+    // Always run as fast as the phone allows: no frame limiter and no vsync.
+    FrontEndMenuManager.m_PrefsFrameLimiter = false;
+    FrontEndMenuManager.m_PrefsVsync = 0;
+    FrontEndMenuManager.m_PrefsVsyncDisp = 0;
+#endif
 
 #ifndef __APPLE__
     struct sysinfo systemInfo;
@@ -345,6 +351,33 @@ psInitialize(void)
     _dwMemAvailPhys = systemInfo.freeram;
     debug("Physical memory size %u\n", systemInfo.totalram);
     debug("Available physical memory %u\n", systemInfo.freeram);
+#ifdef ANDROID
+    // sysinfo().freeram does not count cached memory, so it is often only a
+    // few hundred MB (or less). The streaming memory budget is made from this
+    // value, and a tiny budget makes the game unload and reload models and
+    // textures all the time while driving (huge slowdown). Use MemAvailable
+    // from /proc/meminfo instead: the memory the system can really give us.
+    {
+        FILE *memFile = fopen("/proc/meminfo", "r");
+        if(memFile){
+            char memLine[128];
+            size_t availKB = 0;
+            while(fgets(memLine, sizeof(memLine), memFile))
+                if(sscanf(memLine, "MemAvailable: %zu kB", &availKB) == 1)
+                    break;
+            fclose(memFile);
+            if(availKB){
+                size_t availBytes = availKB * 1024;
+                availBytes = availBytes / 10 * 8;	// leave some headroom
+                const size_t cap = (size_t)1024 * 1024 * 1024;
+                if(availBytes > cap) availBytes = cap;
+                if(availBytes > _dwMemAvailPhys)
+                    _dwMemAvailPhys = availBytes;
+                debug("MemAvailable %zu kB -> using %zu MB for streaming budget\n", availKB, _dwMemAvailPhys/(1024*1024));
+            }
+        }
+    }
+#endif
 #else
     uint64_t size = 0;
 	uint64_t page_size = 0;

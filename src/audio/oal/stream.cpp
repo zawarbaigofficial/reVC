@@ -1809,7 +1809,8 @@ void CStream::Update()
 
 		// Relying a lot on left buffer states in here
 
-		do
+		// Do not spin here if the two sources get out of step (it can stall the
+		// whole game when a radio stream plays). Just use the lower count.
 		{
 			//alSourcef(m_pAlSources[0], AL_ROLLOFF_FACTOR, 0.0f);
 			alGetSourcei(m_pAlSources[0], AL_BUFFERS_QUEUED, &totalBuffers[0]);
@@ -1817,9 +1818,9 @@ void CStream::Update()
 			//alSourcef(m_pAlSources[1], AL_ROLLOFF_FACTOR, 0.0f);
 			alGetSourcei(m_pAlSources[1], AL_BUFFERS_QUEUED, &totalBuffers[1]);
 			alGetSourcei(m_pAlSources[1], AL_BUFFERS_PROCESSED, &buffersProcessed[1]);
-		} while (buffersProcessed[0] != buffersProcessed[1]);
-
-		assert(buffersProcessed[0] == buffersProcessed[1]);
+		}
+		if (buffersProcessed[0] > buffersProcessed[1])
+			buffersProcessed[0] = buffersProcessed[1];
 
 		// Correcting OpenAL concepts here:
 		// AL_BUFFERS_QUEUED = Number of *all* buffers in queue, including processed, processing and pending

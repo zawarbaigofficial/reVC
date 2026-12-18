@@ -13,8 +13,8 @@ android {
         applicationId "com.revc.mobile"
         minSdk 24
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "1.1"
 
         // Folder with the game files on the internal storage of the phone.
         // The user already keeps Vice City data in /storage/emulated/0/VCDATA.
@@ -35,9 +35,20 @@ android {
         buildConfigField "boolean", "IS_LONG_NIGHT_EDITION", "false"
     }
 
+    // Fixed signing key kept in the repo, so every GitHub Actions build has the
+    // same signature and installs over the previous build without uninstalling.
+    signingConfigs {
+        release {
+            storeFile file('../keystore/revc-release.p12')
+            storePassword 'revcandroid'
+            keyAlias 'revc'
+            keyPassword 'revcandroid'
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.release
 
             externalNativeBuild {
                 cmake {

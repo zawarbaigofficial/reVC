@@ -24,12 +24,13 @@ void Logger::Log(const char *fmt, ...)
     __android_log_write(ANDROID_LOG_INFO, "LOG", buffer);
 #endif
 #ifdef USE_FILE_LOG
-    static FILE* flLog = nullptr;
+        static FILE* flLog = nullptr;
 
     if(flLog == nullptr && StorageRootBuffer != nullptr) {
-	    sprintf(buffer, "%slog.txt", StorageRootBuffer);
-	    flLog = fopen(buffer, "ab");
-    }
+	    char path[512];
+	    snprintf(path, sizeof(path), "%slog.txt", StorageRootBuffer);
+	    flLog = fopen(path, "ab");
+	}
 
     if(flLog == nullptr) return;
     fprintf(flLog, "%s\n", buffer);

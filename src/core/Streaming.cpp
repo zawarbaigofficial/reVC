@@ -232,6 +232,15 @@ CStreaming::Init2(void)
 	desiredNumVehiclesLoaded = (int32)((ms_memoryAvailable / MB - 65) / 3 + 12);
 	if(desiredNumVehiclesLoaded > MAXVEHICLESLOADED)
 		desiredNumVehiclesLoaded = MAXVEHICLESLOADED;
+#ifdef ANDROID
+	// Cap the budget so a 32-bit build on a big-memory phone still has room.
+	if(ms_memoryAvailable > 384*MB)
+		ms_memoryAvailable = 384*MB;
+	desiredNumVehiclesLoaded = (int32)((ms_memoryAvailable / MB - 65) / 3 + 12);
+	if(desiredNumVehiclesLoaded > MAXVEHICLESLOADED)
+		desiredNumVehiclesLoaded = MAXVEHICLESLOADED;
+	debug("Memory allocated to Streaming is %zuMB, %d vehicles\n", ms_memoryAvailable/MB, desiredNumVehiclesLoaded);
+#endif
 #else
 	ms_memoryAvailable = 65 * MB;
 	desiredNumVehiclesLoaded = 25;

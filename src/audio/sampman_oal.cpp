@@ -47,6 +47,10 @@
 #include "MusicManager.h"
 #include "Frontend.h"
 #include "Timer.h"
+#ifdef ANDROID
+#include <ctype.h>
+#include "../skel/android/logger/log.h"
+#endif
 #ifdef AUDIO_OAL_USE_OPUS
 #include <opusfile.h>
 #endif
@@ -520,77 +524,48 @@ _ResolveLink(char const *path, char *out)
 // .mp3 extension are not case sensitive. Full file paths are kept, because
 // the game changes its working folder during play.
 //
+// Adds all .mp3 files of one folder to the list. With depth > 0 it also looks
+// into subfolders (one level per depth step).
+static tMP3Entry *_mp3Last;
+
 static void
-_FindMP3s(void)
+_ScanMP3Dir(const char *dirPath, int depth)
 {
-	const char *root = getenv("STORAGE_ROOT");
-	char rootDir[MAX_PATH];
-
-	if ( root != NULL && root[0] != '\0' ) {
-		strncpy(rootDir, root, sizeof(rootDir) - 1);
-		rootDir[sizeof(rootDir) - 1] = '\0';
-	} else if ( getcwd(rootDir, sizeof(rootDir)) == NULL ) {
-		return;
-	}
-
-	size_t rootLen = strlen(rootDir);
-	while ( rootLen > 1 && (rootDir[rootLen - 1] == '/' || rootDir[rootLen - 1] == '\\') )
-		rootDir[--rootLen] = '\0';
-
-	char mp3Dir[MAX_PATH];
-	mp3Dir[0] = '\0';
-
-	DIR *dir = opendir(rootDir);
-	if ( dir != NULL ) {
-		struct dirent *entry;
-		while ( (entry = readdir(dir)) != NULL ) {
-			if ( strcasecmp(entry->d_name, "MP3") != 0 )
-				continue;
-			char candidate[MAX_PATH + 256];
-			snprintf(candidate, sizeof(candidate), "%s/%s", rootDir, entry->d_name);
-			struct stat st;
-			if ( stat(candidate, &st) == 0 && S_ISDIR(st.st_mode) ) {
-				snprintf(mp3Dir, sizeof(mp3Dir), "%s/", candidate);
-				break;
-			}
-		}
-		closedir(dir);
-	}
-
-	if ( mp3Dir[0] == '\0' ) {
-		debug("MP3: folder %s/MP3 not found\n", rootDir);
-		return;
-	}
-
-	dir = opendir(mp3Dir);
+	DIR *dir = opendir(dirPath);
 	if ( dir == NULL )
 		return;
 
-	tMP3Entry *pList = NULL;
-	tMP3Entry *pLast = NULL;
 	struct dirent *entry;
-	char filepath[MAX_PATH + 256];
-
 	while ( (entry = readdir(dir)) != NULL ) {
+		if ( entry->d_name[0] == '.' )
+			continue;
+
+		char path[MAX_PATH + 256];
+		snprintf(path, sizeof(path), "%s/%s", dirPath, entry->d_name);
+
+		struct stat st;
+		if ( stat(path, &st) != 0 )
+			continue;
+
+		if ( S_ISDIR(st.st_mode) ) {
+			if ( depth > 0 )
+				_ScanMP3Dir(path, depth - 1);
+			continue;
+		}
+		if ( !S_ISREG(st.st_mode) )
+			continue;
+
 		size_t nameLen = strlen(entry->d_name);
 		if ( nameLen < 5 || strcasecmp(entry->d_name + nameLen - 4, ".mp3") != 0 )
 			continue;
 
-		snprintf(filepath, sizeof(filepath), "%s%s", mp3Dir, entry->d_name);
-
-		struct stat st;
-		if ( stat(filepath, &st) != 0 || !S_ISREG(st.st_mode) )
-			continue;
-
-		uint32 total_ms = 0;
-		if ( aStream[0] != NULL && aStream[0]->Open(filepath) ) {
-			total_ms = aStream[0]->GetLengthMS();
-			aStream[0]->Close();
-		}
+		uint32 total_ms = CStream::GetFileLengthMS(path);
 		if ( total_ms == 0 && st.st_size > 0 )
 			total_ms = (uint32)(st.st_size / 16); // rough length if the MP3 header gives none
-		if ( total_ms == 0 )
+		if ( total_ms == 0 ) {
+			Logger::Log("MP3: cannot read %s, skipped", path);
 			continue;
+		}
 
 		tMP3Entry *e = new tMP3Entry;
 		if ( e == NULL )
@@ -601,23 +576,83 @@ _FindMP3s(void)
 		e->nTrackLength = total_ms;
 		e->nTrackStreamPos = 0;
 		e->pNext = NULL;
-		e->pLinkPath = new char[strlen(filepath) + 1];
+		e->pLinkPath = new char[strlen(path) + 1];
 		if ( e->pLinkPath != NULL )
-			strcpy(e->pLinkPath, filepath);
+			strcpy(e->pLinkPath, path);
 
-		if ( pLast != NULL )
-			pLast->pNext = e;
+		if ( _mp3Last != NULL )
+			_mp3Last->pNext = e;
 		else
-			pList = e;
-		pLast = e;
+			_pMP3List = e;
+		_mp3Last = e;
 		nNumMP3s++;
+		Logger::Log("MP3: added %s", path);
 	}
 	closedir(dir);
+}
 
-	_pMP3List = pList;
-	strcpy(_mp3DirectoryPath, mp3Dir);
+// Finds user MP3 files on Android. It looks in:
+//   - every folder of the game folder with mp3/music in its name
+//     (for example VCDATA/MP3, VCDATA/Music), including one subfolder level
+//   - VCDATA/audio
+//   - .mp3 files directly in the game folder
+// Names and the .mp3 extension are not case sensitive. Full file paths are
+// kept, because the game changes its working folder during play.
+//
+static void
+_FindMP3s(void)
+{
+	const char *root = getenv("STORAGE_ROOT");
+	char rootDir[MAX_PATH];
 
-	debug("MP3: found %u tracks in %s\n", nNumMP3s, _mp3DirectoryPath);
+	if ( root != NULL && root[0] != '\0' ) {
+		strncpy(rootDir, root, sizeof(rootDir) - 1);
+		rootDir[sizeof(rootDir) - 1] = '\0';
+	} else if ( getcwd(rootDir, sizeof(rootDir)) == NULL ) {
+		Logger::Log("MP3: no storage folder");
+		return;
+	}
+
+	size_t rootLen = strlen(rootDir);
+	while ( rootLen > 1 && (rootDir[rootLen - 1] == '/' || rootDir[rootLen - 1] == '\\') )
+		rootDir[--rootLen] = '\0';
+
+	Logger::Log("MP3: scan folder %s", rootDir);
+
+	_pMP3List = NULL;
+	_mp3Last = NULL;
+
+	DIR *dir = opendir(rootDir);
+	if ( dir != NULL ) {
+		struct dirent *entry;
+		while ( (entry = readdir(dir)) != NULL ) {
+			if ( entry->d_name[0] == '.' )
+				continue;
+
+			char sub[MAX_PATH + 256];
+			snprintf(sub, sizeof(sub), "%s/%s", rootDir, entry->d_name);
+			struct stat st;
+			if ( stat(sub, &st) != 0 || !S_ISDIR(st.st_mode) )
+				continue;
+
+			char lower[512];
+			size_t n = strlen(entry->d_name);
+			if ( n >= sizeof(lower) ) n = sizeof(lower) - 1;
+			for ( size_t i = 0; i < n; i++ )
+				lower[i] = (char)tolower((unsigned char)entry->d_name[i]);
+			lower[n] = '\0';
+
+			if ( strcmp(lower, "audio") == 0 || strstr(lower, "mp3") || strstr(lower, "music") )
+				_ScanMP3Dir(sub, 1);
+		}
+		closedir(dir);
+	}
+
+	// Direct .mp3 files in the game folder itself
+	_ScanMP3Dir(rootDir, 0);
+
+	snprintf(_mp3DirectoryPath, sizeof(_mp3DirectoryPath), "%s/", rootDir);
+	Logger::Log("MP3: found %u track(s) in %s", nNumMP3s, rootDir);
 }
 #else
 static void

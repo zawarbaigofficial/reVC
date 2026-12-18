@@ -137,7 +137,8 @@ public class MainActivity extends AppCompatActivity {
         hint.setPadding(dp(4), dp(20), dp(4), 0);
         hint.setGravity(Gravity.CENTER);
         hint.setText("Put the game files in the folder VCDATA in the internal storage.\n"
-                + "The folder must have: data, models, audio, anim, txd, text.");
+                + "The folder must have: data, models, audio, anim, txd, text.\n"
+                + "Put your songs (.mp3) in VCDATA/MP3. In a car press RADIO to switch to MP3.");
         root.addView(hint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -155,18 +156,43 @@ public class MainActivity extends AppCompatActivity {
         boolean hasData = new File(gameDir, "data/gta_vc.dat").exists();
         boolean access = hasFullStorageAccess();
 
-        note("LAUNCHER: folder=" + gameDir + " data=" + hasData + " access=" + access);
+        int mp3Count = countMp3Files(gameDir, 0);
+        note("LAUNCHER: version=" + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE
+                + ") folder=" + gameDir + " data=" + hasData + " access=" + access + " mp3=" + mp3Count);
 
         StringBuilder text = new StringBuilder();
+        text.append("App version: ").append(BuildConfig.VERSION_NAME)
+                .append(" (").append(BuildConfig.VERSION_CODE).append(")\n\n");
         text.append("Game folder\n").append(gameDir.getAbsolutePath()).append("\n\n");
         text.append(hasData ? "Game data: FOUND" : "Game data: NOT FOUND").append("\n");
-        text.append(access ? "File access: ALLOWED" : "File access: NOT ALLOWED");
+        text.append(access ? "File access: ALLOWED" : "File access: NOT ALLOWED").append("\n");
+        text.append("MP3 files: ").append(mp3Count).append("  (put songs in VCDATA/MP3)");
         statusView.setText(text.toString());
 
         accessButton.setVisibility(access ? TextView.GONE : TextView.VISIBLE);
         startButton.setEnabled(access && hasData);
         startButton.setAlpha((access && hasData) ? 1f : 0.45f);
         accessButton.setAlpha(access ? 0.45f : 1f);
+    }
+
+    // Counts .mp3 files the same way the game does: files in the game folder,
+    // in folders with mp3/music/audio in the name, and in their subfolders.
+    private int countMp3Files(File dir, int depth) {
+        int count = 0;
+        File[] files = dir.listFiles();
+        if (files == null) return 0;
+        for (File f : files) {
+            if (f.isDirectory()) {
+                String n = f.getName().toLowerCase(Locale.US);
+                if (n.contains("mp3") || n.contains("music") || n.equals("audio"))
+                    count += countMp3Files(f, 1);
+                else if (depth > 0)
+                    count += countMp3Files(f, depth - 1);
+            } else if (f.getName().toLowerCase(Locale.US).endsWith(".mp3")) {
+                count++;
+            }
+        }
+        return count;
     }
 
     private void startGame() {
