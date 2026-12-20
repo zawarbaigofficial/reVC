@@ -12,6 +12,7 @@ import android.graphics.Paint;
 import android.graphics.PointF;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -143,9 +144,26 @@ public class TouchControlsView extends View {
     private static final int CONTEXT_VEHICLE = 2;
     private static final int CONTEXT_CUTSCENE = 3;
 
+    // Neon glass palette used by the on-screen pad.
+    private static final int COLOR_DEFAULT = Color.parseColor("#8FD8FF");
+    private static final int COLOR_CYAN = Color.parseColor("#4DE8FF");
+    private static final int COLOR_PINK = Color.parseColor("#FF5FA2");
+    private static final int COLOR_GREEN = Color.parseColor("#6EF2A5");
+    private static final int COLOR_RED = Color.parseColor("#FF6B81");
+    private static final int COLOR_ORANGE = Color.parseColor("#FF9F5A");
+    private static final int COLOR_AMBER = Color.parseColor("#FFD36B");
+    private static final int COLOR_PURPLE = Color.parseColor("#B99CFF");
+    private static final int COLOR_GLASS = Color.parseColor("#8C070A1C");
+
     private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint labelPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF tmpRect = new RectF();
+
+    private static int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
 
     private static final class Stick {
         final int id;
@@ -180,6 +198,7 @@ public class TouchControlsView extends View {
         Bitmap icon; // when set, drawn instead of the plain circle+label (see onDraw)
         RectF hitRect = new RectF();
         boolean roundedRect = false; // vs circle
+        int accentColor = COLOR_DEFAULT;
         int pointerId = -1;
         boolean pressed = false;
         boolean visible = true;
@@ -362,6 +381,9 @@ public class TouchControlsView extends View {
         strokePaint.setStrokeWidth(3f);
         labelPaint.setColor(Color.WHITE);
         labelPaint.setTextAlign(Paint.Align.CENTER);
+        labelPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        labelPaint.setShadowLayer(3f, 0f, 1f, Color.parseColor("#99000000"));
+        glowPaint.setStyle(Paint.Style.STROKE);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             setOnApplyWindowInsetsListener((v, insets) -> {
@@ -453,6 +475,7 @@ public class TouchControlsView extends View {
             btn.visible = false;
             btn.roundedRect = false;
             btn.icon = null; // each context re-sets whichever buttons it wants iconified
+            btn.accentColor = COLOR_DEFAULT;
         }
 
         switch (currentContext) {
@@ -525,6 +548,7 @@ public class TouchControlsView extends View {
         float h = height * 0.09f;
         placeRect(BTN_CROSS, areaRight - w - width * 0.04f, areaBottom - h - height * 0.05f, areaRight - width * 0.04f, areaBottom - height * 0.05f);
         b(BTN_CROSS).label = "SKIP";
+        b(BTN_CROSS).accentColor = COLOR_PINK;
     }
 
     /** Frontend menus are D-Pad + confirm/cancel + Start driven -- no mouse, no sticks. */
@@ -557,7 +581,12 @@ public class TouchControlsView extends View {
         placeRect(BTN_START, midX - baseRadius * 0.6f, areaTop + margin, midX + baseRadius * 0.6f, areaTop + margin + baseRadius * 0.5f);
 
         b(BTN_CROSS).label = "OK";
+        b(BTN_CROSS).accentColor = COLOR_GREEN;
         b(BTN_TRIANGLE).label = "BACK";
+        b(BTN_TRIANGLE).accentColor = COLOR_PINK;
+        for (int id : new int[]{BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT})
+            b(id).accentColor = COLOR_CYAN;
+        b(BTN_START).accentColor = COLOR_PURPLE;
     }
 
     private void layoutOnFoot(float margin, float baseRadius) {
@@ -605,6 +634,15 @@ public class TouchControlsView extends View {
         // centered above the L1/L2/R1/R2 row.
         placeCircle(BTN_L3, leftStick.center.x, rowY - shR * 2.2f, shR);
         b(BTN_L3).label = "DUCK";
+        b(BTN_L3).accentColor = COLOR_CYAN;
+        b(BTN_CROSS).accentColor = COLOR_GREEN;
+        b(BTN_SQUARE).accentColor = COLOR_AMBER;
+        b(BTN_CIRCLE).accentColor = COLOR_ORANGE;
+        b(BTN_TRIANGLE).accentColor = COLOR_CYAN;
+        b(BTN_L1).accentColor = COLOR_PURPLE;
+        b(BTN_R1).accentColor = COLOR_PINK;
+        b(BTN_L2).accentColor = COLOR_DEFAULT;
+        b(BTN_R2).accentColor = COLOR_DEFAULT;
 
         // D-Pad Left/Right, flanking L3 -- Long Night edition only. Its NPC
         // dialogue prompts (e.g. talking to the SWAT character) read a
@@ -630,6 +668,7 @@ public class TouchControlsView extends View {
         // e.g. a yes/no choice -- would be just as stuck.
         placeCircle(BTN_R3, faceCx, faceCy - spread - btnR * 1.9f, shR);
         b(BTN_R3).label = "LOOK\nBACK";
+        b(BTN_R3).accentColor = COLOR_PURPLE;
 
         // Select (camera view), top area but clear of the radar (top-left,
         // see RADAR_LEFT/TOP/WIDTH/HEIGHT in Radar.h -- roughly the left 21%
@@ -640,10 +679,12 @@ public class TouchControlsView extends View {
         placeCircle(BTN_SELECT, camCx, areaTop + margin + camR, camR);
         b(BTN_SELECT).label = "CAM";
         b(BTN_SELECT).icon = icCamera;
+        b(BTN_SELECT).accentColor = COLOR_CYAN;
 
         // Start (pause), top-right corner.
         placeRect(BTN_START, areaRight - margin - baseRadius * 0.7f, areaTop + margin, areaRight - margin, areaTop + margin + baseRadius * 0.35f);
         b(BTN_START).label = "≡";
+        b(BTN_START).accentColor = COLOR_PURPLE;
     }
 
     private void layoutVehicle(float margin, float baseRadius) {
@@ -659,8 +700,10 @@ public class TouchControlsView extends View {
         placeRect(BTN_SQUARE, px - pedalW / 2, areaBottom - margin - pedalH * 2.1f, px + pedalW / 2, areaBottom - margin - pedalH * 1.1f);
         b(BTN_CROSS).label = "GAS";
         b(BTN_CROSS).icon = icAccelerate;
+        b(BTN_CROSS).accentColor = COLOR_GREEN;
         b(BTN_SQUARE).label = "BRAKE";
         b(BTN_SQUARE).icon = icBrake;
+        b(BTN_SQUARE).accentColor = COLOR_RED;
 
         float btnR = baseRadius * 0.32f;
         float faceCx = rightStick.center.x;
@@ -669,8 +712,10 @@ public class TouchControlsView extends View {
         placeCircle(BTN_CIRCLE, faceCx, faceCy + btnR * 1.6f, btnR);
         b(BTN_TRIANGLE).label = "EXIT";
         b(BTN_TRIANGLE).icon = icExitVehicle;
+        b(BTN_TRIANGLE).accentColor = COLOR_CYAN;
         b(BTN_CIRCLE).label = "SHOOT";
         b(BTN_CIRCLE).icon = icShoot;
+        b(BTN_CIRCLE).accentColor = COLOR_ORANGE;
 
         float shR = baseRadius * 0.3f;
         float rowY = leftStick.center.y - baseRadius * 1.9f;
@@ -678,8 +723,10 @@ public class TouchControlsView extends View {
         placeCircle(BTN_R1, leftStick.center.x + shR * 1.2f, rowY, shR);
         b(BTN_L1).label = "RADIO";
         b(BTN_L1).icon = icRadio;
+        b(BTN_L1).accentColor = COLOR_PURPLE;
         b(BTN_R1).label = "HANDBRAKE";
         b(BTN_R1).icon = icHandbrake;
+        b(BTN_R1).accentColor = COLOR_AMBER;
 
         // Drive-by (L2/R2 -- CPad::GetLookLeft()/GetLookRight(), read
         // straight off LeftShoulder2/RightShoulder2). These were never
@@ -691,10 +738,13 @@ public class TouchControlsView extends View {
         placeCircle(BTN_R2, leftStick.center.x + shGap * 1.5f, rowY, shR);
         b(BTN_L2).label = "SHOOT\nLEFT";
         b(BTN_R2).label = "SHOOT\nRIGHT";
+        b(BTN_L2).accentColor = COLOR_ORANGE;
+        b(BTN_R2).accentColor = COLOR_ORANGE;
 
         placeCircle(BTN_L3, leftStick.center.x, rowY - shR * 2.2f, shR);
         b(BTN_L3).label = "HORN";
         b(BTN_L3).icon = icHorn;
+        b(BTN_L3).accentColor = COLOR_CYAN;
 
         // Sub-missions (R3 -- also CPad::GetLookBehindForPed()'s button on
         // foot, but in a vehicle this same physical button is what
@@ -705,18 +755,21 @@ public class TouchControlsView extends View {
         // there was no way to start any of them by touch.
         placeCircle(BTN_R3, faceCx, faceCy - btnR * 1.6f - shR * 2.2f, shR);
         b(BTN_R3).label = "EXTRA\nMISSION";
+        b(BTN_R3).accentColor = COLOR_PURPLE;
 
         float camR = baseRadius * 0.32f;
         float camCx = Math.max(areaLeft + margin + camR, areaLeft + (areaRight - areaLeft) * 0.24f);
         placeCircle(BTN_SELECT, camCx, areaTop + margin + camR, camR);
         b(BTN_SELECT).label = "CAM";
         b(BTN_SELECT).icon = icCamera;
+        b(BTN_SELECT).accentColor = COLOR_CYAN;
 
         // Start (pause) -- was never placed in this context at all, so there
         // was simply no way to pause while driving. Same top-right spot as
         // on foot.
         placeRect(BTN_START, areaRight - margin - baseRadius * 0.7f, areaTop + margin, areaRight - margin, areaTop + margin + baseRadius * 0.35f);
         b(BTN_START).label = "≡";
+        b(BTN_START).accentColor = COLOR_PURPLE;
     }
 
     private void placeCircle(int id, float cx, float cy, float radius) {
@@ -844,27 +897,7 @@ public class TouchControlsView extends View {
             if (btn.icon != null) {
                 drawIconButton(canvas, btn);
             } else {
-                // No icon art exists for these (AGACHAR, MIRAR ATRÁS, MISIÓN
-                // EXTRA, the D-Pad arrows, L2/R2...), so they fall back to a
-                // plain circle+label. 70/255 alpha made that fallback read
-                // as a near-invisible ghost outline next to the fully-opaque
-                // icon buttons -- easy to miss mid-gameplay, which is what
-                // was actually behind reports of "no está el botón de R3"
-                // (it was there, just impossible to see). Bumped closer to
-                // the icon buttons' visual weight; drawIconButton()'s own
-                // pressed-state circle uses 90, so 130/190 keeps the same
-                // roughly 1.4x jump on press.
-                fillPaint.setAlpha(btn.pressed ? 190 : 130);
-                if (btn.roundedRect) {
-                    canvas.drawRoundRect(btn.hitRect, 14f, 14f, fillPaint);
-                    canvas.drawRoundRect(btn.hitRect, 14f, 14f, strokePaint);
-                } else {
-                    float r = btn.hitRect.width() / 2f;
-                    canvas.drawCircle(btn.hitRect.centerX(), btn.hitRect.centerY(), r, fillPaint);
-                    canvas.drawCircle(btn.hitRect.centerX(), btn.hitRect.centerY(), r, strokePaint);
-                }
-                float maxWidth = (btn.roundedRect ? btn.hitRect.width() : btn.hitRect.width() * 0.82f) - 8f;
-                drawFittedLabel(canvas, btn.label, btn.hitRect.centerX(), btn.hitRect.centerY(), maxWidth, baseLabelSize);
+                drawGlassButton(canvas, btn);
             }
 
             if (editMode && btn == selectedButton) {
@@ -924,24 +957,85 @@ public class TouchControlsView extends View {
      * of the usual fillPaint circle + strokePaint ring + text label -- not
      * on top of them.
      */
+    /**
+     * Text buttons (D-Pad, START, OK/BACK, SHOOT LEFT/RIGHT, horn...): dark
+     * glass with a coloured neon ring. On press the ring glows and the button
+     * sinks a little, so a tap is easy to feel with the eyes mid-game.
+     */
+    private void drawGlassButton(Canvas canvas, Button btn) {
+        float inset = btn.pressed ? Math.min(btn.hitRect.width(), btn.hitRect.height()) * 0.04f : 0f;
+        tmpRect.set(btn.hitRect);
+        tmpRect.inset(inset, inset);
+
+        float corner = btn.roundedRect
+                ? Math.min(tmpRect.height() * 0.5f, 34f)
+                : tmpRect.width() / 2f;
+        int accent = btn.accentColor;
+
+        if (btn.pressed) {
+            glowPaint.setColor(withAlpha(accent, 120));
+            glowPaint.setStrokeWidth(10f);
+            canvas.drawRoundRect(tmpRect, corner, corner, glowPaint);
+        }
+
+        fillPaint.setStyle(Paint.Style.FILL);
+        fillPaint.setColor(btn.pressed ? withAlpha(accent, 170) : COLOR_GLASS);
+        canvas.drawRoundRect(tmpRect, corner, corner, fillPaint);
+
+        strokePaint.setColor(btn.pressed ? Color.WHITE : withAlpha(accent, 215));
+        strokePaint.setStrokeWidth(btn.pressed ? 3f : 2.5f);
+        canvas.drawRoundRect(tmpRect, corner, corner, strokePaint);
+
+        // Thin inner highlight gives the glass a soft top edge.
+        tmpRect.inset(3f, 3f);
+        strokePaint.setColor(Color.argb(btn.pressed ? 70 : 34, 255, 255, 255));
+        strokePaint.setStrokeWidth(1.5f);
+        canvas.drawRoundRect(tmpRect, Math.max(1f, corner - 3f), Math.max(1f, corner - 3f), strokePaint);
+        tmpRect.inset(-3f, -3f);
+
+        labelPaint.setColor(Color.WHITE);
+        float maxWidth = (btn.roundedRect ? tmpRect.width() : tmpRect.width() * 0.78f) - 8f;
+        drawFittedLabel(canvas, btn.label, tmpRect.centerX(), tmpRect.centerY(), maxWidth, baseLabelSize);
+    }
+
+    /**
+     * Custom-art buttons have their own glossy round bezel. Round buttons draw
+     * the bitmap directly with a neon halo on press. Pedals (GAS/BRAKE) add a
+     * dark rounded pedal panel behind the round icon so they read as pedals.
+     */
     private void drawIconButton(Canvas canvas, Button btn) {
-        RectF r = btn.hitRect;
-        // The art is a complete round button, so it's always drawn as a
-        // square -- sized to the hit area's smaller dimension, a hair over
-        // so the art's own ring lines up with where a thumb actually expects
-        // the edge to be -- never stretched to a non-square hitRect's own
-        // aspect ratio (e.g. GAS/FRENO's pedal rects), which would squash it.
-        float size = Math.min(r.width(), r.height()) * 1.08f;
-        float cx = r.centerX();
-        float cy = r.centerY();
+        float inset = btn.pressed ? Math.min(btn.hitRect.width(), btn.hitRect.height()) * 0.025f : 0f;
+        tmpRect.set(btn.hitRect);
+        tmpRect.inset(inset, inset);
+        float cx = tmpRect.centerX();
+        float cy = tmpRect.centerY();
+        float size = Math.min(tmpRect.width(), tmpRect.height()) * 1.08f;
+
+        if (btn.roundedRect) {
+            float corner = Math.min(tmpRect.height() * 0.42f, 32f);
+            fillPaint.setColor(btn.pressed
+                    ? withAlpha(btn.accentColor, 86)
+                    : Color.parseColor("#73070A1C"));
+            canvas.drawRoundRect(tmpRect, corner, corner, fillPaint);
+            strokePaint.setColor(withAlpha(btn.accentColor, btn.pressed ? 245 : 160));
+            strokePaint.setStrokeWidth(btn.pressed ? 3.5f : 2.5f);
+            canvas.drawRoundRect(tmpRect, corner, corner, strokePaint);
+            size = Math.min(tmpRect.width(), tmpRect.height()) * 0.84f;
+        }
+
+        if (btn.pressed) {
+            glowPaint.setColor(withAlpha(btn.accentColor, 125));
+            glowPaint.setStrokeWidth(10f);
+            canvas.drawCircle(cx, cy, size * 0.54f, glowPaint);
+        }
+
         iconDstRect.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f);
         iconSrcRect.set(0, 0, btn.icon.getWidth(), btn.icon.getHeight());
         canvas.drawBitmap(btn.icon, iconSrcRect, iconDstRect, iconPaint);
 
         if (btn.pressed) {
-            fillPaint.setAlpha(90);
-            float cr = Math.max(iconDstRect.width(), iconDstRect.height()) / 2f;
-            canvas.drawCircle(iconDstRect.centerX(), iconDstRect.centerY(), cr, fillPaint);
+            fillPaint.setColor(Color.argb(55, 255, 255, 255));
+            canvas.drawCircle(cx, cy, size * 0.5f, fillPaint);
         }
     }
 
@@ -955,36 +1049,29 @@ public class TouchControlsView extends View {
         strokePaint.setStrokeWidth(prevWidth);
     }
 
+    private void drawMiniPill(Canvas canvas, RectF r, String text, int accent, boolean on, float textScale) {
+        fillPaint.setColor(on ? withAlpha(accent, 74) : Color.parseColor("#66070A1C"));
+        canvas.drawRoundRect(r, 14f, 14f, fillPaint);
+        strokePaint.setColor(withAlpha(accent, on ? 235 : 135));
+        strokePaint.setStrokeWidth(on ? 2.5f : 1.8f);
+        canvas.drawRoundRect(r, 14f, 14f, strokePaint);
+        labelPaint.setColor(on ? Color.WHITE : Color.parseColor("#D9FFFFFF"));
+        drawFittedLabel(canvas, text, r.centerX(), r.centerY(), r.width() - 8f, baseLabelSize * textScale);
+    }
+
     private void drawEditToolbar(Canvas canvas) {
-        fillPaint.setAlpha(editMode ? 160 : 90);
-        canvas.drawRoundRect(editToggleRect, 10f, 10f, fillPaint);
-        canvas.drawRoundRect(editToggleRect, 10f, 10f, strokePaint);
-        drawFittedLabel(canvas, editMode ? "DONE" : "⚙", editToggleRect.centerX(), editToggleRect.centerY(),
-                editToggleRect.width() - 8f, baseLabelSize * 0.8f);
+        drawMiniPill(canvas, editToggleRect, editMode ? "DONE" : "⚙",
+                editMode ? COLOR_PINK : COLOR_CYAN, editMode, 0.8f);
 
         if (!editMode) {
-            fillPaint.setAlpha(130);
-            canvas.drawRoundRect(cheatsRect, 10f, 10f, fillPaint);
-            canvas.drawRoundRect(cheatsRect, 10f, 10f, strokePaint);
-            drawFittedLabel(canvas, "CHEATS", cheatsRect.centerX(), cheatsRect.centerY(),
-                    cheatsRect.width() - 8f, baseLabelSize * 0.75f);
+            drawMiniPill(canvas, cheatsRect, "CHEATS", COLOR_PURPLE, false, 0.75f);
             return;
         }
 
         boolean hasSelection = selectedButton != null || selectedStick != null;
-        fillPaint.setAlpha(hasSelection ? 140 : 60);
-        canvas.drawRoundRect(shrinkRect, 10f, 10f, fillPaint);
-        canvas.drawRoundRect(shrinkRect, 10f, 10f, strokePaint);
-        drawFittedLabel(canvas, "-", shrinkRect.centerX(), shrinkRect.centerY(), shrinkRect.width() - 8f, baseLabelSize);
-
-        canvas.drawRoundRect(growRect, 10f, 10f, fillPaint);
-        canvas.drawRoundRect(growRect, 10f, 10f, strokePaint);
-        drawFittedLabel(canvas, "+", growRect.centerX(), growRect.centerY(), growRect.width() - 8f, baseLabelSize);
-
-        fillPaint.setAlpha(110);
-        canvas.drawRoundRect(resetRect, 10f, 10f, fillPaint);
-        canvas.drawRoundRect(resetRect, 10f, 10f, strokePaint);
-        drawFittedLabel(canvas, "RESET", resetRect.centerX(), resetRect.centerY(), resetRect.width() - 8f, baseLabelSize * 0.8f);
+        drawMiniPill(canvas, shrinkRect, "-", COLOR_AMBER, hasSelection, 1f);
+        drawMiniPill(canvas, growRect, "+", COLOR_AMBER, hasSelection, 1f);
+        drawMiniPill(canvas, resetRect, "RESET", COLOR_PINK, true, 0.8f);
     }
 
     /**
@@ -1026,12 +1113,44 @@ public class TouchControlsView extends View {
         // instead of always sitting at its resting spot -- that resting
         // circle is just a hint of where to put your thumb.
         PointF base = (s.isLookPad && active) ? s.dragOrigin : s.center;
+        int accent = s.id == STICK_LEFT ? COLOR_CYAN : COLOR_PINK;
 
-        fillPaint.setAlpha(50);
+        if (active) {
+            glowPaint.setColor(withAlpha(accent, 70));
+            glowPaint.setStrokeWidth(10f);
+            canvas.drawCircle(base.x, base.y, s.baseRadius, glowPaint);
+        }
+
+        // Outer glass disc with two rings (white rim + neon inner ring).
+        fillPaint.setColor(active ? Color.parseColor("#66070A1C") : Color.parseColor("#3D070A1C"));
         canvas.drawCircle(base.x, base.y, s.baseRadius, fillPaint);
+        strokePaint.setColor(Color.argb(active ? 190 : 115, 255, 255, 255));
+        strokePaint.setStrokeWidth(3f);
         canvas.drawCircle(base.x, base.y, s.baseRadius, strokePaint);
-        fillPaint.setAlpha(active ? 150 : 90);
+        strokePaint.setColor(withAlpha(accent, active ? 235 : 125));
+        strokePaint.setStrokeWidth(active ? 4f : 2.5f);
+        canvas.drawCircle(base.x, base.y, s.baseRadius * 0.84f, strokePaint);
+
+        if (!active && s.isLookPad) {
+            // Resting look pad: small neon crosshair instead of a knob.
+            strokePaint.setColor(withAlpha(accent, 150));
+            strokePaint.setStrokeWidth(2.5f);
+            canvas.drawLine(base.x - s.knobRadius * 0.9f, base.y, base.x + s.knobRadius * 0.9f, base.y, strokePaint);
+            canvas.drawLine(base.x, base.y - s.knobRadius * 0.9f, base.x, base.y + s.knobRadius * 0.9f, strokePaint);
+            fillPaint.setColor(withAlpha(accent, 150));
+            canvas.drawCircle(base.x, base.y, s.knobRadius * 0.36f, fillPaint);
+            return;
+        }
+
+        // Knob: soft shadow, white glass body, neon core and a tiny shine.
+        fillPaint.setColor(Color.argb(95, 0, 0, 0));
+        canvas.drawCircle(s.knob.x, s.knob.y + Math.max(2f, s.knobRadius * 0.08f), s.knobRadius, fillPaint);
+        fillPaint.setColor(Color.argb(active ? 238 : 175, 255, 255, 255));
         canvas.drawCircle(s.knob.x, s.knob.y, s.knobRadius, fillPaint);
+        fillPaint.setColor(withAlpha(accent, active ? 240 : 165));
+        canvas.drawCircle(s.knob.x, s.knob.y, s.knobRadius * 0.52f, fillPaint);
+        fillPaint.setColor(Color.argb(active ? 160 : 95, 255, 255, 255));
+        canvas.drawCircle(s.knob.x - s.knobRadius * 0.28f, s.knob.y - s.knobRadius * 0.28f, s.knobRadius * 0.13f, fillPaint);
     }
 
     @Override
@@ -1194,7 +1313,7 @@ public class TouchControlsView extends View {
         }
         if (currentContext == CONTEXT_MENU && menuMousePointerId == -1) {
             menuMousePointerId = pointerId;
-            nativeSetMenuMouse(x, y, true);
+            sendMenuMouse(x, y, true);
         }
     }
 
@@ -1219,7 +1338,7 @@ public class TouchControlsView extends View {
         } else if (rightStick.pointerId == pointerId) {
             updateStick(rightStick, x, y);
         } else if (menuMousePointerId == pointerId) {
-            nativeSetMenuMouse(x, y, true);
+            sendMenuMouse(x, y, true);
         }
     }
 
@@ -1246,8 +1365,22 @@ public class TouchControlsView extends View {
         }
         if (menuMousePointerId == pointerId) {
             menuMousePointerId = -1;
-            nativeSetMenuMouse(0f, 0f, false);
+            sendMenuMouse(0f, 0f, false);
         }
+    }
+
+    /**
+     * Menu taps arrive in screen pixels, but the game may draw at a smaller
+     * internal resolution (see GameSettings). Scale the tap so the game's
+     * menu hover and click land on the item under the finger.
+     */
+    private void sendMenuMouse(float x, float y, boolean down) {
+        if (!down) {
+            nativeSetMenuMouse(0f, 0f, false);
+            return;
+        }
+        float scale = GameSettings.getActiveRenderScale();
+        nativeSetMenuMouse(x * scale, y * scale, true);
     }
 
     /** Called on a context switch so nothing is left "stuck" pressed from the old layout. */
@@ -1270,7 +1403,7 @@ public class TouchControlsView extends View {
         }
         if (menuMousePointerId != -1) {
             menuMousePointerId = -1;
-            nativeSetMenuMouse(0f, 0f, false);
+            sendMenuMouse(0f, 0f, false);
         }
     }
 

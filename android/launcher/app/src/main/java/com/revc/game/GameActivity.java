@@ -8,6 +8,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
+import android.util.Log;
 import android.widget.Toast;
 
 import android.view.ViewGroup;
@@ -23,6 +25,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.Locale;
 
 /**
  * Actividad principal del juego.
@@ -87,6 +90,7 @@ public class GameActivity extends SDLActivity {
         }
 
         ensureGameControllerDb(gameDir);
+        applyRenderResolution();
 
         // Draw the game (and our touch controls) behind the camera cutout
         // consistently in landscape, instead of the system letterboxing
@@ -105,18 +109,52 @@ public class GameActivity extends SDLActivity {
                 new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    /**
+     * Draws the game at the resolution of the selected graphics mode and lets
+     * Android scale it to the screen. 70% gives about half the pixels to draw,
+     * which is the biggest speed gain while driving. The touch pad stays at
+     * the full screen resolution, so the controls stay sharp.
+     */
+    private void applyRenderResolution() {
+        int percent = GameSettings.getRenderScalePercent(this);
+        if (percent >= 100) {
+            GameSettings.setActiveRenderScale(1.0f);
+            return;
+        }
+
+        try {
+            DisplayMetrics metrics = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
+            int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
+            int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
+            int renderLong = Math.max(320, Math.round(longSide * percent / 100f / 8f) * 8);
+            int renderShort = Math.max(240, Math.round(shortSide * percent / 100f / 8f) * 8);
+
+            mSurface.getHolder().setFixedSize(renderLong, renderShort);
+            GameSettings.setActiveRenderScale((float) renderLong / (float) longSide);
+            Log.i("reVC", "Render resolution " + renderLong + "x" + renderShort
+                    + " (" + percent + "% of " + longSide + "x" + shortSide + ")");
+        } catch (Exception e) {
+            // If the phone does not accept a fixed surface size, keep full
+            // resolution instead of risking a broken picture.
+            GameSettings.setActiveRenderScale(1.0f);
+            Log.w("reVC", "Could not set render resolution: " + e);
+        }
+    }
+
     @Override
     protected String[] getArguments() {
-        return new String[]{"--dir", getGameDir().getAbsolutePath()};
+        return new String[]{
+                "--dir", getGameDir().getAbsolutePath(),
+                "--fps", "60",
+                "--lod", String.format(Locale.US, "%.2f", GameSettings.getLodScale(this))
+        };
     }
 
     @Override
     protected String[] getLibraries() {
-        // El target de CMake se llama "reVC" (mayúscula incluida, ver
-        // /CMakeLists.txt), por lo que el binario resultante es
-        // "libreVC.so". El nombre acá debe coincidir EXACTO: Android es
-        // case-sensitive y System.loadLibrary("revc") jamás encontraría
-        // "libreVC.so".
+        // The CMake target is "reVC", so the binary is "libreVC.so".
+        // Load SDL, OpenAL and mpg123 first, then the game library.
         return new String[]{"SDL2", "openal", "mpg123", "reVC"};
     }
 

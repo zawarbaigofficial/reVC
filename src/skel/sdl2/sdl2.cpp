@@ -24,6 +24,7 @@ long _dwOperatingSystemVersion;
 #include "DMAudio.h"
 #include "ControllerConfig.h"
 #include "Frontend.h"
+#include "Renderer.h"
 #include "Game.h"
 #include "PCSave.h"
 #include "MemoryCard.h"
@@ -72,6 +73,14 @@ static SDL_GameController* gamepad2 = nullptr;
 
 size_t _dwMemAvailPhys;
 RwUInt32 gGameState;
+
+#if defined ANDROID
+// Phone frame pacing and draw distance, set from the launcher arguments.
+static int s_androidFrameLimit = 60;
+static float s_androidLodScale = 0.0f;
+static Uint64 s_androidFramePeriod = 0;
+static Uint64 s_androidFrameNext = 0;
+#endif
 
 #ifdef DETECT_JOYSTICK_MENU
 char gSelectedJoystickName[128] = "";
@@ -130,6 +139,46 @@ psCameraBeginUpdate(RwCamera *camera)
     return TRUE;
 }
 
+#if defined ANDROID
+//
+// Keeps the game at a steady rate (60 fps by default) without making the
+// render loop wait on vsync. Without a cap, phones draw as many frames as they
+// can even in easy scenes, which heats the GPU and makes it slow down later
+// while driving. Frames that already took longer than the period are not
+// slowed down any more.
+//
+static void
+_AndroidPaceFrame(void)
+{
+    if (s_androidFrameLimit <= 0)
+        return;
+
+    Uint64 freq = SDL_GetPerformanceFrequency();
+    if (freq == 0)
+        return;
+
+    if (s_androidFramePeriod == 0)
+        s_androidFramePeriod = freq / (Uint64)s_androidFrameLimit;
+
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (s_androidFrameNext == 0 || now > s_androidFrameNext + s_androidFramePeriod * 2)
+        s_androidFrameNext = now;
+
+    s_androidFrameNext += s_androidFramePeriod;
+    if (now >= s_androidFrameNext)
+        return;
+
+    Uint64 remain = s_androidFrameNext - now;
+    // Leave about 1 ms so SDL_Delay does not oversleep past the next frame.
+    Uint64 margin = freq / 1000;
+    if (remain > margin) {
+        Uint64 sleepMs = (remain - margin) * 1000 / freq;
+        if (sleepMs > 0)
+            SDL_Delay((Uint32)sleepMs);
+    }
+}
+#endif
+
 /*
  *****************************************************************************
  */
@@ -139,8 +188,9 @@ psCameraShowRaster(RwCamera *camera)
 #if defined(ANDROID)
     // On Android, waiting for vsync can make the game stutter on phones whose
     // display refresh does not match the game's frame rate. Present without
-    // waiting so frames are shown as soon as they are ready.
+    // waiting and pace the loop ourselves.
     RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPDONTWAIT);
+    _AndroidPaceFrame();
 #elif defined(LEGACY_MENU_OPTIONS)
     if (FrontEndMenuManager.m_PrefsVsync || FrontEndMenuManager.m_bMenuActive)
         RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPWAITVSYNC);
@@ -339,10 +389,20 @@ psInitialize(void)
     FrontEndMenuManager.LoadSettings();
 #endif
 #if defined ANDROID
-    // Always run as fast as the phone allows: no frame limiter and no vsync.
+    // Use our own steady frame pacing (see _AndroidPaceFrame) instead of the
+    // PC frame limiter / vsync options.
     FrontEndMenuManager.m_PrefsFrameLimiter = false;
     FrontEndMenuManager.m_PrefsVsync = 0;
     FrontEndMenuManager.m_PrefsVsyncDisp = 0;
+
+    // Shorter detail draw distance from the launcher graphics mode. Driving
+    // fast is the heaviest case; this draws fewer far LOD models and details.
+    if (s_androidLodScale > 0.0f) {
+        FrontEndMenuManager.m_PrefsLOD = s_androidLodScale;
+        CRenderer::ms_lodDistScale = s_androidLodScale;
+    }
+    debug("Android: frame cap %d fps, draw distance scale %.2f\n",
+          s_androidFrameLimit, CRenderer::ms_lodDistScale);
 #endif
 
 #ifndef __APPLE__
@@ -1316,7 +1376,9 @@ windowIconifyCB(int iconified) {
 void inputEventHandler() {
     SDL_Event event;
 
-    if (SDL_PollEvent(&event)) {
+    // Drain all pending events, not just one. A backlog of touch or key
+    // events otherwise adds a visible delay to menu and gamepad input.
+    while (SDL_PollEvent(&event)) {
         switch (event.type) {
             case SDL_KEYDOWN:	/* fall-through */
             case SDL_KEYUP:
@@ -1407,6 +1469,18 @@ main(int argc, char *argv[])
             StorageRootBuffer = getenv("STORAGE_ROOT");
 #endif
         }
+#if defined ANDROID
+        else if(strcmp(argv[i], "--fps") == 0 && i + 1 < argc) {
+            int fps = atoi(argv[++i]);
+            if(fps >= 20 && fps <= 120)
+                s_androidFrameLimit = fps;
+        }
+        else if(strcmp(argv[i], "--lod") == 0 && i + 1 < argc) {
+            float lod = (float)atof(argv[++i]);
+            if(lod >= 0.40f && lod <= 1.30f)
+                s_androidLodScale = lod;
+        }
+#endif
     }
 
     /*
