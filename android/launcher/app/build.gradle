@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
 }
 
 android {
@@ -13,8 +14,8 @@ android {
         applicationId "com.revc.mobile"
         minSdk 24
         targetSdk 35
-        versionCode 3
-        versionName "1.2"
+        versionCode 4
+        versionName "1.3"
 
         // Folder with the game files on the internal storage of the phone.
         // The user already keeps Vice City data in /storage/emulated/0/VCDATA.
@@ -30,7 +31,7 @@ android {
 
         // This repo only ever builds the standard (unmodified) edition --
         // the Long Night edition, its own separate app, lives in
-        // codepdbh/revc-long-night-experimental-port. TouchControlsView.java
+        // codepdbh/revc-long-night-experimental-port. TouchControlsView.kt
         // is shared source between the two, gated on this flag.
         buildConfigField "boolean", "IS_LONG_NIGHT_EDITION", "false"
     }
@@ -101,8 +102,12 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
     }
 
     externalNativeBuild {

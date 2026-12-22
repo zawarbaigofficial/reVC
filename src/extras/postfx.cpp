@@ -16,13 +16,7 @@
 RwRaster *CPostFX::pFrontBuffer;
 RwRaster *CPostFX::pBackBuffer;
 bool CPostFX::bJustInitialised;
-#ifdef ANDROID
-// The colour filter is two full-screen passes every frame. Start with it off
-// on phones so more frames reach the GPU; it can still be turned on in the menu.
-int CPostFX::EffectSwitch = POSTFX_OFF;
-#else
 int CPostFX::EffectSwitch = POSTFX_NORMAL;
-#endif
 bool CPostFX::BlurOn = false;
 bool CPostFX::MotionBlurOn = false;
 

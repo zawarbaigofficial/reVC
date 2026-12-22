@@ -6,10 +6,6 @@
 #include "Record.h"
 #include "Timer.h"
 #include "SpecialFX.h"
-#ifdef ANDROID
-#include "PlayerInfo.h"
-#include "PlayerPed.h"
-#endif
 
 uint32 CTimer::m_snTimeInMilliseconds;
 uint32 CTimer::m_snTimeInMillisecondsPauseMode = 1;
@@ -99,13 +95,6 @@ void CTimer::Update(void)
 	double frameTime;
 	double dblUpdInMs;
 
-#ifdef ANDROID
-	// Driving must always run at normal speed. Ignore any slow-motion time
-	// scale (adrenaline, script slow-mo, cheat) while the player is in a car.
-	if (FindPlayerPed() && FindPlayerPed()->InVehicle())
-		CTimer::SetTimeScale(1.0f);
-#endif
-
 	m_snPreviousTimeInMilliseconds = m_snTimeInMilliseconds;
 	
 #ifdef _WIN32
@@ -170,20 +159,10 @@ void CTimer::Update(void)
 	
 	if ( !CRecordDataForGame::IsPlayingBack() )
 	{
-#ifdef ANDROID
-		// Phones can drop below 17 fps in busy car scenes. The old 3.0 limit
-		// made the game run in slow motion then. Allow up to 10.0 (about 5 fps)
-		// so game speed stays normal even at low frame rate.
-		ms_fTimeStep = Min(10.0f, ms_fTimeStep);
-
-		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 200 )
-			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 200;
-#else
 		ms_fTimeStep = Min(3.0f, ms_fTimeStep);
 
 		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 60 )
 			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 60;
-#endif
 	}
   
 	if ( CRecordDataForChase::IsRecording() )
@@ -197,11 +176,6 @@ void CTimer::Update(void)
 #else
 void CTimer::Update(void)
 {
-#ifdef ANDROID
-	if (FindPlayerPed() && FindPlayerPed()->InVehicle())
-		CTimer::SetTimeScale(1.0f);
-#endif
-
 	m_snPreviousTimeInMilliseconds = m_snTimeInMilliseconds;
 	
 #ifdef _WIN32
@@ -259,17 +233,10 @@ void CTimer::Update(void)
 	
 	if ( !CRecordDataForGame::IsPlayingBack() )
 	{
-#ifdef ANDROID
-		ms_fTimeStep = Min(10.0f, ms_fTimeStep);
-
-		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 200 )
-			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 200;
-#else
 		ms_fTimeStep = Min(3.0f, ms_fTimeStep);
 
 		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 60 )
 			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 60;
-#endif
 	}
   
 	if ( CRecordDataForChase::IsRecording() )

@@ -604,9 +604,8 @@ RwVideoMode *RwEngineGetVideoModeInfo(RwVideoMode *modeinfo, RwInt32 modeIndex)
 	{ return Engine::getVideoModeInfo(modeinfo, modeIndex); }
 RwInt32 RwEngineGetCurrentVideoMode(void) { return Engine::getCurrentVideoMode(); }
 RwBool RwEngineSetVideoMode(RwInt32 modeIndex) { return Engine::setVideoMode(modeIndex); }
-// The render scale UI is disabled (see RENDER_SCALE_UI_ENABLED in
-// TouchControlsView.java) and the pinned librw has no render scale support
-// yet, so these two entry points are not built.
+RwInt32 RwEngineGetRenderScale(void) { return Engine::getRenderScale(); }
+RwBool RwEngineSetRenderScale(RwInt32 percent) { return Engine::setRenderScale(percent); }
 RwInt32 RwEngineGetTextureMemorySize(void);
 RwInt32 RwEngineGetMaxTextureSize(void);
 

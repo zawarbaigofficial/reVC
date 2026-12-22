@@ -468,25 +468,12 @@ CPhysical::ApplyFrictionTurnForce(float jx, float jy, float jz, float px, float 
 	m_vecTurnFriction += turnimpulse*(1.0f/m_fTurnMass);
 }
 
-// Suspension forces get weaker if the time step is clamped too low, which
-// makes cars sit low and drive badly at low frame rates. Phones can drop far
-// below 17 fps, so allow a bigger step there.
-static inline float
-GetSpringTimeStep(void)
-{
-#ifdef ANDROID
-	return Min(CTimer::GetTimeStep(), 10.0f);
-#else
-	return Min(CTimer::GetTimeStep(), 3.0f);
-#endif
-}
-
 bool
 CPhysical::ApplySpringCollision(float springConst, CVector &springDir, CVector &point, float springRatio, float bias)
 {
 	float compression = 1.0f - springRatio;
 	if(compression > 0.0f){
-		float step = GetSpringTimeStep();
+		float step = Min(CTimer::GetTimeStep(), 3.0f);
 		float impulse = -GRAVITY*m_fMass*step * springConst * compression * bias*2.0f;
 		ApplyMoveForce(springDir*impulse);
 		ApplyTurnForce(springDir*impulse, point);
@@ -501,7 +488,7 @@ CPhysical::ApplySpringCollisionAlt(float springConst, CVector &springDir, CVecto
 	if(compression > 0.0f){
 		if(DotProduct(springDir, forceDir) > 0.0f)
 			forceDir *= -1.0f;
-		float step = GetSpringTimeStep();
+		float step = Min(CTimer::GetTimeStep(), 3.0f);
 		float impulse = GRAVITY*m_fMass*step * springConst * compression * bias*2.0f;
 		if(bIsHeavy)
 			impulse *= 0.75f;
@@ -521,7 +508,7 @@ CPhysical::ApplySpringDampening(float damping, CVector &springDir, CVector &poin
 	if (speedB == 0.0f)
 		return true;
 #endif
-	float step = GetSpringTimeStep();
+	float step = Min(CTimer::GetTimeStep(), 3.0f);
 	float impulse = -damping * (speedA + speedB)/2.0f * m_fMass * step * 0.53f;
 	if(bIsHeavy)
 		impulse *= 2.0f;

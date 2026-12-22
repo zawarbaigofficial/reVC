@@ -118,6 +118,12 @@
     void hapticStop(int);
 }
 
+# Keep the Kotlin game classes and their JNI entry point names.
+-keep class com.revc.game.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
+
  -dontwarn com.revc.game.MainActivity*
  -keep class com.revc.game.MainActivity { *; }
 

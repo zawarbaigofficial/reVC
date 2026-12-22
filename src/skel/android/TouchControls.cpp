@@ -1,5 +1,5 @@
 //
-// JNI bridge for the on-screen virtual gamepad (TouchControlsView.java).
+// JNI bridge for the on-screen virtual gamepad (TouchControlsView.kt).
 // Just stores whatever the UI thread last reported; CaptureTouchPad() in
 // skel/sdl2/sdl2.cpp reads it once per frame on the game thread.
 //
@@ -40,7 +40,7 @@ enum {
 	BTN_DPAD_RIGHT,
 };
 
-// Cheat menu (see CHEAT_NAMES in TouchControlsView.java). These are the same
+// Cheat menu (see CHEAT_NAMES in TouchControlsView.kt). These are the same
 // functions the PC cheat strings call from CPad::AddToPCCheatString(), so no
 // keyboard events are simulated and the order here must match the Java list.
 extern void HealthCheat();
