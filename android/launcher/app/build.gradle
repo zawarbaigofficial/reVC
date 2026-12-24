@@ -36,20 +36,26 @@ android {
         buildConfigField "boolean", "IS_LONG_NIGHT_EDITION", "false"
     }
 
-    // Fixed signing key kept in the repo, so every GitHub Actions build has the
-    // same signature and installs over the previous build without uninstalling.
+    // The release key is never stored in the repo. CI writes it from GitHub
+    // Secrets and passes its location here. Without it the APK is signed with
+    // the debug key, which differs between build machines.
+    def releaseKey = System.getenv('REVC_KEYSTORE_FILE')
+    def releasePassword = System.getenv('REVC_KEYSTORE_PASSWORD')
+
     signingConfigs {
-        release {
-            storeFile file('../keystore/revc-release.p12')
-            storePassword 'revcandroid'
-            keyAlias 'revc'
-            keyPassword 'revcandroid'
+        if (releaseKey && releasePassword) {
+            release {
+                storeFile file(releaseKey)
+                storePassword releasePassword
+                keyAlias 'revc'
+                keyPassword releasePassword
+            }
         }
     }
 
     buildTypes {
         release {
-            signingConfig signingConfigs.release
+            signingConfig signingConfigs.findByName('release') ?: signingConfigs.debug
 
             externalNativeBuild {
                 cmake {

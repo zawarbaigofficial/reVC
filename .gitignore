@@ -361,3 +361,7 @@ codewarrior/Release/
 codewarrior/Debug/
 
 src/extras/GitSHA1.cpp
+# signing keys
+*.p12
+*.jks
+*.keystore

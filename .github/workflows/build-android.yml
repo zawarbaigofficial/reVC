@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  actions: write
 
 # The APK has no game data. The game reads /storage/emulated/0/VCDATA.
 
@@ -66,7 +65,23 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: ./gradlew clean
 
+      - name: Load signing key from secrets
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PASSWORD" ]; then
+            echo "::warning::Signing secrets not set. Using a temporary debug key; uninstall the old app before installing this APK."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "REVC_KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+
       - name: Build release APK
+        env:
+          REVC_KEYSTORE_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
         run: ./gradlew assembleRelease --no-daemon --stacktrace --parallel --build-cache
 
       - name: Check the APK
@@ -101,4 +116,5 @@ jobs:
         working-directory: .
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" revc-android-signed.apk --clobber
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" revc-android-signed.apk --clobber
