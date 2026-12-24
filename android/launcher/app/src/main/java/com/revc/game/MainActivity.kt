@@ -466,14 +466,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     // Counts .mp3 files the same way the game does: files in the game folder,
-    // in folders with mp3/music/audio in the name, and in their subfolders.
+    // in folders with mp3/music in the name, and in their subfolders.
     private fun countMp3Files(dir: File, depth: Int): Int {
         var count = 0
         val files = dir.listFiles() ?: return 0
         for (f in files) {
             if (f.isDirectory) {
                 val n = f.name.lowercase(Locale.US)
-                if (n.contains("mp3") || n.contains("music") || n == "audio") {
+                if (n.contains("mp3") || n.contains("music")) {
                     count += countMp3Files(f, 1)
                 } else if (depth > 0) {
                     count += countMp3Files(f, depth - 1)

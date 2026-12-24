@@ -159,10 +159,20 @@ void CTimer::Update(void)
 	
 	if ( !CRecordDataForGame::IsPlayingBack() )
 	{
+#ifdef ANDROID
+		// Phones can drop below 17 fps in busy car scenes. The old 3.0 limit
+		// made the game run in slow motion then. Allow up to 10.0 (about 5 fps)
+		// so game speed stays normal even at low frame rate.
+		ms_fTimeStep = Min(10.0f, ms_fTimeStep);
+
+		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 200 )
+			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 200;
+#else
 		ms_fTimeStep = Min(3.0f, ms_fTimeStep);
 
 		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 60 )
 			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 60;
+#endif
 	}
   
 	if ( CRecordDataForChase::IsRecording() )
@@ -233,10 +243,17 @@ void CTimer::Update(void)
 	
 	if ( !CRecordDataForGame::IsPlayingBack() )
 	{
+#ifdef ANDROID
+		ms_fTimeStep = Min(10.0f, ms_fTimeStep);
+
+		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 200 )
+			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 200;
+#else
 		ms_fTimeStep = Min(3.0f, ms_fTimeStep);
 
 		if ( (m_snTimeInMilliseconds - m_snPreviousTimeInMilliseconds) > 60 )
 			m_snTimeInMilliseconds = m_snPreviousTimeInMilliseconds + 60;
+#endif
 	}
   
 	if ( CRecordDataForChase::IsRecording() )

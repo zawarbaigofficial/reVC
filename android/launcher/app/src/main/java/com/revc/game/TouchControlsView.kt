@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.DisplayCutout
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
@@ -40,6 +41,15 @@ class TouchControlsView(context: Context) : View(context) {
     private external fun nativeGetGameContext(): Int
     private external fun nativeIsControllerConnected(): Boolean
     private external fun nativeApplyCheat(cheat: Int)
+    private external fun nativeSetAutoAim(enabled: Boolean)
+
+    /** The cheat panel, drawn above this view by GameActivity. */
+    val cheatMenu: CheatMenu = CheatMenu(context) { cheat ->
+        try {
+            nativeApplyCheat(cheat)
+        } catch (ignored: UnsatisfiedLinkError) {
+        }
+    }
 
     private class Stick(val id: Int, val prefKey: String) {
         var baseRadius = 0f
@@ -123,7 +133,8 @@ class TouchControlsView(context: Context) : View(context) {
     private val shrinkRect = RectF()
     private val growRect = RectF()
     private val resetRect = RectF()
-    private val cheatsRect = RectF()
+    private val autoAimRect = RectF()
+    private var autoAim = layoutPrefs.getBoolean(KEY_AUTO_AIM, true)
 
     private val contextPoller = Handler(Looper.getMainLooper())
     private val pollContext = object : Runnable {
@@ -150,6 +161,8 @@ class TouchControlsView(context: Context) : View(context) {
                 }
                 visibility = if (shouldShow) VISIBLE else GONE
             }
+
+            cheatMenu.setAvailable(ctx == CONTEXT_ON_FOOT || ctx == CONTEXT_VEHICLE)
 
             if (ctx != currentContext) {
                 currentContext = ctx
@@ -181,6 +194,7 @@ class TouchControlsView(context: Context) : View(context) {
 
     init {
         setWillNotDraw(false)
+        sendAutoAim()
 
         fillPaint.color = Color.WHITE
         strokePaint.color = Color.WHITE
@@ -290,11 +304,11 @@ class TouchControlsView(context: Context) : View(context) {
         val y = areaBottom - toggleH - 6f
         editToggleRect.set(midX - toggleW / 2f, y, midX + toggleW / 2f, y + toggleH)
 
-        // Cheat menu button, right of the layout toggle.
-        val cheatW = toggleH * 1.8f
-        cheatsRect.set(
+        // Auto aim switch, right of the layout toggle (on foot only).
+        val aimW = toggleH * 3f
+        autoAimRect.set(
             editToggleRect.right + toggleH * 0.3f, y,
-            editToggleRect.right + toggleH * 0.3f + cheatW, y + toggleH
+            editToggleRect.right + toggleH * 0.3f + aimW, y + toggleH
         )
 
         if (editMode) {
@@ -617,14 +631,10 @@ class TouchControlsView(context: Context) : View(context) {
         invalidate()
     }
 
-    /** Full cheat menu. Each entry runs the same code as the PC cheat code. */
-    private fun showCheats() {
-        releaseAllInput()
-        CheatMenu.show(context) { cheat ->
-            try {
-                nativeApplyCheat(cheat)
-            } catch (ignored: UnsatisfiedLinkError) {
-            }
+    private fun sendAutoAim() {
+        try {
+            nativeSetAutoAim(autoAim)
+        } catch (ignored: UnsatisfiedLinkError) {
         }
     }
 
@@ -733,6 +743,7 @@ class TouchControlsView(context: Context) : View(context) {
 
         iconDstRect.set(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f)
         iconSrcRect.set(0, 0, icon.width, icon.height)
+        iconPaint.alpha = if (btn.pressed) 255 else 205 // let the road show through
         canvas.drawBitmap(icon, iconSrcRect, iconDstRect, iconPaint)
 
         if (btn.pressed) {
@@ -768,7 +779,12 @@ class TouchControlsView(context: Context) : View(context) {
         )
 
         if (!editMode) {
-            drawMiniPill(canvas, cheatsRect, "CHEATS", COLOR_PURPLE, false, 0.75f)
+            if (currentContext == CONTEXT_ON_FOOT) {
+                drawMiniPill(
+                    canvas, autoAimRect, if (autoAim) "AUTO AIM: ON" else "AUTO AIM: OFF",
+                    COLOR_PINK, autoAim, 0.7f
+                )
+            }
             return
         }
 
@@ -885,8 +901,10 @@ class TouchControlsView(context: Context) : View(context) {
     private var dragLastY = 0f
 
     private fun handleDown(pointerId: Int, x: Float, y: Float) {
-        if (!editMode && cheatsRect.contains(x, y)) {
-            showCheats()
+        if (!editMode && currentContext == CONTEXT_ON_FOOT && autoAimRect.contains(x, y)) {
+            autoAim = !autoAim
+            layoutPrefs.edit().putBoolean(KEY_AUTO_AIM, autoAim).apply()
+            sendAutoAim()
             return
         }
 
@@ -1062,6 +1080,7 @@ class TouchControlsView(context: Context) : View(context) {
 
     private fun setButtonPressed(btn: Button, pressed: Boolean) {
         btn.pressed = pressed
+        if (pressed) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         nativeSetButton(btn.id, pressed)
     }
 
@@ -1123,6 +1142,8 @@ class TouchControlsView(context: Context) : View(context) {
         private const val CONTEXT_ON_FOOT = 1
         private const val CONTEXT_VEHICLE = 2
         private const val CONTEXT_CUTSCENE = 3
+
+        private const val KEY_AUTO_AIM = "auto_aim"
 
         private const val MIN_SCALE = 0.5f
         private const val MAX_SCALE = 1.8f

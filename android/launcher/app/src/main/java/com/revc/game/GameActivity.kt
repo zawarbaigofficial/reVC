@@ -74,13 +74,13 @@ class GameActivity : SDLActivity() {
 
         // libreVC.so is already loaded by super.onCreate(). The touch view
         // resolves its native methods without a second loadLibrary call.
-        mLayout?.addView(
-            TouchControlsView(this),
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+        val controls = TouchControlsView(this)
+        val fill = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
         )
+        mLayout?.addView(controls, fill)
+        mLayout?.addView(controls.cheatMenu, ViewGroup.LayoutParams(fill))
     }
 
     override fun onDestroy() {

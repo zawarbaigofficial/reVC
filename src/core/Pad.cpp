@@ -307,35 +307,56 @@ void HealthCheat()
 // TODO(Miami): this is HELLA different on mobile, although it mostly has debug oriented things like player exiting it's current car and enters spawned one etc.
 void VehicleCheat(int model)
 {
+	// The car made by the previous vehicle cheat, cleared when the game deletes it.
+	static CEntity *lastCheatVehicle = nil;
+
 	CHud::SetHelpMessage(TheText.Get("CHEAT1"), true);
-	CStreaming::RequestModel(model, STREAMFLAGS_DONT_REMOVE);
-	CStreaming::LoadAllRequestedModels(false);
-	if (CStreaming::ms_aInfoForModel[model].m_loadState == STREAMSTATE_LOADED) {
-		CHud::SetHelpMessage(TheText.Get("CHEAT1"), true);
 
-		if (!(CStreaming::ms_aInfoForModel[model].m_loadState & STREAMFLAGS_DONT_REMOVE)) {
-			CStreaming::SetModelIsDeletable(model);
-			CStreaming::SetModelTxdIsDeletable(model);
-		}
+	// Do not pin the model in memory: a pinned model is never unloaded, so every
+	// new kind of spawned car made the streaming memory smaller for good.
+	CStreaming::RequestModel(model, STREAMFLAGS_PRIORITY);
+	CStreaming::LoadAllRequestedModels(true);
+	if (CStreaming::ms_aInfoForModel[model].m_loadState != STREAMSTATE_LOADED)
+		CStreaming::LoadAllRequestedModels(false);
+	if (CStreaming::ms_aInfoForModel[model].m_loadState != STREAMSTATE_LOADED)
+		return;
 
-		int32 node = ThePaths.FindNodeClosestToCoors(FindPlayerCoors(), PATH_CAR, 100.0f);
-		if (node < 0) return;
+	int32 node = ThePaths.FindNodeClosestToCoors(FindPlayerCoors(), PATH_CAR, 100.0f);
+	if (node < 0) return;
+	CVector pos = ThePaths.m_pathNodes[node].GetPosition();
+	pos.z += 4.0f;
+
+	// Cars spawned on top of each other fight in the physics and stall the game,
+	// so take away the previous one if it is still there and not in use.
+	CVehicle *previous = (CVehicle*)lastCheatVehicle;
+	CPlayerPed *player = FindPlayerPed();
+	if (previous && previous != FindPlayerVehicle() && previous->VehicleCreatedBy == RANDOM_VEHICLE &&
+	    previous->pDriver == nil && previous->m_nNumPassengers == 0 &&
+	    player->m_pMyVehicle != previous && player->m_carInObjective != previous &&
+	    (previous->GetPosition() - pos).Magnitude2D() < 10.0f) {
+		CWorld::Remove(previous);
+		delete previous;
+		lastCheatVehicle = nil;
+	}
 
 #ifdef FIX_BUGS
-		CAutomobile* vehicle = new CAutomobile(model, RANDOM_VEHICLE);
+	CAutomobile* vehicle = new CAutomobile(model, RANDOM_VEHICLE);
 #else
-		CAutomobile* vehicle = new CAutomobile(model, MISSION_VEHICLE);
+	CAutomobile* vehicle = new CAutomobile(model, MISSION_VEHICLE);
 #endif
-		if (vehicle != nil) {
-			CVector pos = ThePaths.m_pathNodes[node].GetPosition();
-			pos.z += 4.0f;
-			vehicle->SetPosition(pos);
-			vehicle->SetOrientation(0.0f, 0.0f, DEGTORAD(200.0f));
+	if (vehicle != nil) {
+		vehicle->SetPosition(pos);
+		vehicle->SetOrientation(0.0f, 0.0f, DEGTORAD(200.0f));
 
-			vehicle->SetStatus(STATUS_ABANDONED);
-			vehicle->m_nDoorLock = CARLOCK_UNLOCKED;
-			CWorld::Add(vehicle);
-		}
+		vehicle->SetStatus(STATUS_ABANDONED);
+		vehicle->m_nDoorLock = CARLOCK_UNLOCKED;
+		CWorld::Add(vehicle);
+
+		// Drop the old reference first, or deleting the old car would clear the new pointer.
+		if (lastCheatVehicle)
+			lastCheatVehicle->CleanUpOldReference(&lastCheatVehicle);
+		lastCheatVehicle = vehicle;
+		vehicle->RegisterReference(&lastCheatVehicle);
 	}
 	CStats::CheatedCount += 1000;
 	CPad::bHasPlayerCheated = true;

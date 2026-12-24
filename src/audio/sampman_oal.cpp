@@ -594,7 +594,6 @@ _ScanMP3Dir(const char *dirPath, int depth)
 // Finds user MP3 files on Android. It looks in:
 //   - every folder of the game folder with mp3/music in its name
 //     (for example VCDATA/MP3, VCDATA/Music), including one subfolder level
-//   - VCDATA/audio
 //   - .mp3 files directly in the game folder
 // Names and the .mp3 extension are not case sensitive. Full file paths are
 // kept, because the game changes its working folder during play.
@@ -642,7 +641,7 @@ _FindMP3s(void)
 				lower[i] = (char)tolower((unsigned char)entry->d_name[i]);
 			lower[n] = '\0';
 
-			if ( strcmp(lower, "audio") == 0 || strstr(lower, "mp3") || strstr(lower, "music") )
+			if ( strstr(lower, "mp3") || strstr(lower, "music") )
 				_ScanMP3Dir(sub, 1);
 		}
 		closedir(dir);
@@ -2046,6 +2045,10 @@ cSampleManager::StartStreamedFile(tTrack nFile, uint32 nPos, uint8 nStream)
 		position = 0;
 		nFile = 0;
 	}
+	// Leaving the MP3 station: without this, the positions of the other stations
+	// get the MP3 offset added, and coming back skips to the next song.
+	else if ( nStream == 0 )
+		_bIsMp3Active = FALSE;
 	strcpy(filename, StreamedNameTable[nFile]);
 	
 	CStream *stream = aStream[nStream];

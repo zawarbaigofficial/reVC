@@ -355,6 +355,11 @@ enum Config {
 #undef SCREEN_DROPLETS		// we need the backbuffer for this effect
 #endif
 
+#ifdef ANDROID
+// Max anisotropy on every texture is too slow on phone GPUs.
+#undef ANISOTROPIC_FILTERING
+#endif
+
 // Water & Particle
 #undef PC_WATER
 #define WATER_CHEATS

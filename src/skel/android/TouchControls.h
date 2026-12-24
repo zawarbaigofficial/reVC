@@ -50,6 +50,9 @@ struct TouchPadState
 
 extern TouchPadState g_TouchState;
 
+void TouchControlsProcessRequests(void);
+bool TouchControlsWantsAutoAim(void);
+
 #endif
 
 #endif //REVC_TOUCHCONTROLS_H

@@ -17,8 +17,21 @@
 #include "General.h"
 #include "Ped.h"
 #include "Fluff.h"
+#include "WeaponInfo.h"
+#include <atomic>
+#include <mutex>
+#include <vector>
 
 TouchPadState g_TouchState = {};
+
+// The buttons of the Java UI run on the Android UI thread. Cheats load models,
+// create entities and touch the world, so they must only run on the game thread.
+// The UI thread just leaves a request here.
+static std::mutex s_requestMutex;
+static std::vector<int> s_cheatQueue;
+static std::atomic<bool> s_skipCutscene(false);
+static std::atomic<bool> s_autoAim(true);
+static const size_t MAX_QUEUED_CHEATS = 8;
 
 // Keep in sync with TouchControlsView.BTN_* constants.
 enum {
@@ -87,7 +100,7 @@ extern void AllCarsHeliCheat();
 extern void WallClimbingCheat();
 extern void ChangePlayerModel(const char*);
 
-JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeApplyCheat(JNIEnv *env, jobject obj, jint cheat)
+static void ApplyCheat(int cheat)
 {
 	switch (cheat) {
 		case 0:  HealthCheat(); break;
@@ -158,6 +171,83 @@ JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeApplyCheat(JNIEnv *env, 
 	}
 }
 
+JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeApplyCheat(JNIEnv *env, jobject obj, jint cheat)
+{
+	std::lock_guard<std::mutex> lock(s_requestMutex);
+	if(s_cheatQueue.size() < MAX_QUEUED_CHEATS)
+		s_cheatQueue.push_back(cheat);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_revc_game_TouchControlsView_nativeSetAutoAim(JNIEnv *env, jobject obj, jboolean enabled)
+{
+	s_autoAim = enabled;
+}
+
+// Game thread, once per frame.
+void TouchControlsProcessRequests(void)
+{
+	if(FrontEndMenuManager.GetIsMenuActive())
+		return;
+
+	if(s_skipCutscene.exchange(false) && CCutsceneMgr::IsRunning() &&
+	   // faststricmp returns false when the strings match; the finale cannot be skipped
+	   CGeneral::faststricmp(CCutsceneMgr::GetCutsceneName(), "finale"))
+		CCutsceneMgr::FinishCutscene();
+
+	if(CCutsceneMgr::IsRunning() || FindPlayerPed() == nil)
+		return;
+
+	// One cheat per frame, so that quick taps cannot add up to one long stall.
+	int cheat;
+	{
+		std::lock_guard<std::mutex> lock(s_requestMutex);
+		if(s_cheatQueue.empty())
+			return;
+		cheat = s_cheatQueue.front();
+		s_cheatQueue.erase(s_cheatQueue.begin());
+	}
+	ApplyCheat(cheat);
+}
+
+// True when the game should hold the target button for the player: auto aim is
+// on, SHOOT is held on foot and the weapon can lock on.
+bool TouchControlsWantsAutoAim(void)
+{
+	static int framesWithoutTarget = 0;
+
+	if(!s_autoAim || !g_TouchState.circle || FrontEndMenuManager.GetIsMenuActive())
+		return false;
+
+	CPlayerPed *player = FindPlayerPed();
+	if(player == nil || player->InVehicle())
+		return false;
+
+	eWeaponType type = player->GetWeapon()->m_eWeaponType;
+	switch(type) {
+	// The target button switches these to first person aim.
+	case WEAPONTYPE_M4:
+	case WEAPONTYPE_RUGER:
+	case WEAPONTYPE_M60:
+	case WEAPONTYPE_ROCKETLAUNCHER:
+	case WEAPONTYPE_SNIPERRIFLE:
+	case WEAPONTYPE_LASERSCOPE:
+	case WEAPONTYPE_CAMERA:
+		return false;
+	default:
+		break;
+	}
+	if(!CWeaponInfo::GetWeaponInfo(type)->IsFlagSet(WEAPONFLAG_CANAIM))
+		return false;
+
+	// Lock-on only starts when the button goes down, so release it for one
+	// frame when the target died, and now and then while there is no target.
+	CEntity *target = player->m_pPointGunAt;
+	if(target)
+		return !(target->IsPed() && ((CPed*)target)->DyingOrDead());
+	return ++framesWithoutTarget % 20 != 0;
+}
+
 JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeSetStick(JNIEnv *env, jobject obj, jint stick, jfloat x, jfloat y)
 {
 	if (stick == 0) {
@@ -210,12 +300,7 @@ JAVA_WRAPPER Java_com_revc_game_TouchControlsView_nativeSetButton(JNIEnv *env, j
 extern "C" JNIEXPORT void JNICALL
 Java_com_revc_game_TouchControlsView_nativeSkipCutscene(JNIEnv *env, jobject obj)
 {
-	if (!CCutsceneMgr::IsRunning())
-		return;
-	if (!CGeneral::faststricmp(CCutsceneMgr::GetCutsceneName(), "finale"))
-		return; // faststricmp returns false when the strings match
-
-	CCutsceneMgr::FinishCutscene();
+	s_skipCutscene = true;
 }
 
 // 0 = frontend/menu, 1 = on foot, 2 = in a vehicle, 3 = cutscene playing.
