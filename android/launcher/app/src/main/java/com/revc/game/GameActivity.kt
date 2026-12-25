@@ -19,6 +19,7 @@ import org.libsdl.app.SDLActivity
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.util.Locale
 
 /**
  * Game activity.
@@ -123,7 +124,11 @@ class GameActivity : SDLActivity() {
         }
     }
 
-    override fun getArguments(): Array<String> = arrayOf("--dir", getGameDir().absolutePath)
+    override fun getArguments(): Array<String> = arrayOf(
+        "--dir", getGameDir().absolutePath,
+        "--fps", "60",
+        "--lod", String.format(Locale.US, "%.2f", GameSettings.getLodScale(this))
+    )
 
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "openal", "mpg123", "reVC")
 

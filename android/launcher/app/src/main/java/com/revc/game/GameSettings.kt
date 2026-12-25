@@ -19,6 +19,7 @@ object GameSettings {
     private const val KEY_PROFILE = "quality_profile"
 
     private val RENDER_SCALE = intArrayOf(70, 85, 100)
+    private val LOD_SCALE = floatArrayOf(0.65f, 0.85f, 1.15f)
 
     private val PROFILE_NAMES = arrayOf("PERFORMANCE", "BALANCED", "ULTRA")
 
@@ -48,6 +49,10 @@ object GameSettings {
 
     @JvmStatic
     fun getRenderScalePercent(context: Context): Int = RENDER_SCALE[getProfile(context)]
+
+    /** Detail draw distance scale passed to the engine as --lod. */
+    @JvmStatic
+    fun getLodScale(context: Context): Float = LOD_SCALE[getProfile(context)]
 
     @JvmStatic
     fun getProfileName(profile: Int): String = PROFILE_NAMES[clampProfile(profile)]
