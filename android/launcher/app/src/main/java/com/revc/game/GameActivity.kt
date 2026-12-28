@@ -120,7 +120,7 @@ class GameActivity : SDLActivity() {
                 return@Runnable
             }
 
-            val targetPercent = percent.coerceIn(40, 100)
+            val targetPercent = percent.coerceIn(35, 100)
             try {
                 val metrics = DisplayMetrics()
                 windowManager.defaultDisplay.getRealMetrics(metrics)
@@ -145,6 +145,7 @@ class GameActivity : SDLActivity() {
     override fun getArguments(): Array<String> = arrayOf(
         "--dir", getGameDir().absolutePath,
         "--fps", GameSettings.getFpsCap(this).toString(),
+        "--profile", GameSettings.getProfile(this).toString(),
         "--lod", String.format(Locale.US, "%.2f", GameSettings.getLodScale(this)),
         "--dynres", if (GameSettings.isDynamicResolutionEnabled(this)) "1" else "0",
         "--dynres-min", GameSettings.getDynamicResolutionMinPercent(this).toString(),

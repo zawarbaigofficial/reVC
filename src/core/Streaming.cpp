@@ -38,6 +38,9 @@
 #include "Frontend.h"
 #include "VarConsole.h"
 #include "PlayerInfo.h"
+#if defined ANDROID
+#include "TouchControls.h"
+#endif
 
 bool CStreaming::ms_disableStreaming;
 bool CStreaming::ms_bLoadingBigModel;
@@ -237,9 +240,20 @@ CStreaming::Init2(void)
 	// Cap the budget so a 32-bit build on a big-memory phone still has room.
 	if(ms_memoryAvailable > 384*MB)
 		ms_memoryAvailable = 384*MB;
+	int profile = AndroidGetProfile();
+	if (profile == 0) {
+		if (ms_memoryAvailable > 192 * MB)
+			ms_memoryAvailable = 192 * MB;
+	} else if (profile == 1) {
+		if (ms_memoryAvailable > 256 * MB)
+			ms_memoryAvailable = 256 * MB;
+	}
 	desiredNumVehiclesLoaded = (int32)((ms_memoryAvailable / MB - 65) / 3 + 12);
 	if(desiredNumVehiclesLoaded > MAXVEHICLESLOADED)
 		desiredNumVehiclesLoaded = MAXVEHICLESLOADED;
+	int maxVehicles = (profile == 0) ? 28 : (profile == 1) ? 40 : MAXVEHICLESLOADED;
+	if(desiredNumVehiclesLoaded > maxVehicles)
+		desiredNumVehiclesLoaded = maxVehicles;
 	debug("Memory allocated to Streaming is %zuMB, %d vehicles\n", ms_memoryAvailable/MB, desiredNumVehiclesLoaded);
 #endif
 #else
@@ -366,8 +380,14 @@ CStreaming::Update(void)
 			}
 		}
 #endif
+		// Additive: near-camera models must stay requested, prefetch only adds ahead.
+#ifdef ANDROID
+		AddModelsToRequestList(TheCamera.GetPosition(), 0);
+		if (prefetching)
+			AddModelsToRequestList(streamPos, 0);
+#else
 		AddModelsToRequestList(streamPos, 0);
-		(void)prefetching;
+#endif
 	}
 
 	DeleteFarAwayRwObjects(TheCamera.GetPosition());
@@ -2173,10 +2193,16 @@ CStreaming::RequestModelStream(int32 ch)
 	}
 
 	// Load up to 4 adjacent files
+	// Conversions and texture uploads run on main thread, 4/frame hitches
+	int maxBatch = 4;
+#if defined ANDROID
+	if (AndroidGetProfile() < 2)
+		maxBatch = 2;
+#endif
 	haveBigFile = 0;
 	havePed = 0;
 	totalSize = 0;
-	for(i = 0; i < 4; i++){
+	for(i = 0; i < maxBatch; i++){
 		// no more files we can read
 		if(streamId == -1 || ms_aInfoForModel[streamId].m_loadState != STREAMSTATE_INQUEUE)
 			break;

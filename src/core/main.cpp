@@ -74,6 +74,9 @@
 #include "postfx.h"
 #include "custompipes.h"
 #include "screendroplets.h"
+#if defined ANDROID
+#include "TouchControls.h"
+#endif
 #include "VarConsole.h"
 #ifdef USE_OUR_VERSIONING
 #include "GitSHA1.h"
@@ -1643,9 +1646,19 @@ Idle(void *arg)
 		        TheCamera.SetMotionBlurAlpha(150);
 
 #ifdef SCREEN_DROPLETS
-		CPostFX::GetBackBuffer(Scene.camera);
-		ScreenDroplets::Process();
-		ScreenDroplets::Render();
+#if defined ANDROID
+		// Skip droplets on Performance profile to save bandwidth, but clear drops added elsewhere
+		if (AndroidGetProfile() == 0) {
+			ScreenDroplets::Clear();
+		} else
+#endif
+		{
+			ScreenDroplets::Process();
+			if (ScreenDroplets::ms_numDrops > 0) {
+				CPostFX::GetBackBuffer(Scene.camera);
+				ScreenDroplets::Render();
+			}
+		}
 #endif
 
 		tbStartTimer(0, "RenderMotionBlur");

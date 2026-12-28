@@ -445,8 +445,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun selectProfile(profile: Int) {
-        if (GameSettings.getProfile(this) == profile) return
+        // No early return for the already-active profile: re-tapping it must
+        // still reset the fps cap to that profile's default (setProfile).
         GameSettings.setProfile(this, profile)
+        GameSettings.setFpsCap(this, if (profile == GameSettings.PROFILE_PERFORMANCE) 30 else 60)
         refreshProfileSelection()
         note("LAUNCHER: graphics profile=${GameSettings.getProfileName(profile)}")
     }

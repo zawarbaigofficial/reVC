@@ -41,7 +41,7 @@ CCutsceneShadow::Create(RwObject *object, int32 rasterSize, bool resample, int32
 		return false;
 
 	color.red = color.green = color.blue = DLIGHT_VALUE;
-	color.alpha = 0.0f;
+	color.alpha = 1.0f;
 	
 	RpLightSetColor(m_pLight, &color);
 	

@@ -628,7 +628,12 @@ CCamera::Process(void)
 		if(LODDistMultiplier > 2.2f) LODDistMultiplier = 2.2f;
 	}else
 		LODDistMultiplier = 1.0f;
+#if defined ANDROID
+	// Ped/car generation distances shrink on Performance profile but not full 0.5 to avoid pop-in
+	GenerationDistMultiplier = LODDistMultiplier * Clamp(CRenderer::ms_lodDistScale, 0.6f, 1.0f);
+#else
 	GenerationDistMultiplier = LODDistMultiplier;
+#endif
 	LODDistMultiplier *= CRenderer::ms_lodDistScale;
 
 	CDraw::SetNearClipZ(RwCameraGetNearClipPlane(m_pRwCamera));

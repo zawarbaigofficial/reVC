@@ -27,8 +27,9 @@ void Logger::Log(const char *fmt, ...)
     static FILE* flLog = nullptr;
 
     if(flLog == nullptr && StorageRootBuffer != nullptr) {
-	    sprintf(buffer, "%slog.txt", StorageRootBuffer);
-	    flLog = fopen(buffer, "ab");
+	    char path[512];
+	    snprintf(path, sizeof(path), "%s/log.txt", StorageRootBuffer);
+	    flLog = fopen(path, "ab");
     }
 
     if(flLog == nullptr) return;
@@ -53,8 +54,9 @@ void Logger::CrashLog(const char* fmt, ...)
     static FILE* flLog = nullptr;
 
     if (flLog == nullptr && StorageRootBuffer != nullptr) {
-	    sprintf(buffer, "%scrash_log.txt", StorageRootBuffer);
-	    flLog = fopen(buffer, "ab");
+	    char path[512];
+	    snprintf(path, sizeof(path), "%s/crash_log.txt", StorageRootBuffer);
+	    flLog = fopen(path, "ab");
     }
 
     if (flLog == nullptr) return;

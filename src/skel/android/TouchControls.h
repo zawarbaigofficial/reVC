@@ -55,6 +55,7 @@ bool TouchControlsWantsAutoAim(void);
 
 // Called once per presented frame from psCameraShowRaster when --perf-overlay is on; aggregates 1s windows for PerfOverlayView.
 void AndroidPerfRecordFrame(float frameMs);
+int AndroidGetProfile(void);
 
 #endif
 

@@ -171,7 +171,7 @@ RwTexDictionaryGtaStreamRead2(RwStream *stream, RwTexDictionary *texDict)
 
 #ifdef LIBRW
 
-#define CAPSVERSION 0
+#define CAPSVERSION 1
 
 struct GPUcaps
 {
@@ -219,6 +219,8 @@ CheckVideoCardCaps(void)
 	GPUcaps caps, fcaps;
 	GetGPUcaps(&caps);
 	ReadVideoCardCapsFile(&fcaps);
+	debug("GPU Caps: platform %u, subplatform %u, dxtSupport %u, version %u\n",
+		caps.platform, caps.subplatform, caps.dxtSupport, caps.version);
 	return caps.version != fcaps.version ||
 		caps.platform != fcaps.platform ||
 		caps.subplatform != fcaps.subplatform ||
@@ -296,8 +298,9 @@ bool
 CanVideoCardDoDXT(void)
 {
 #ifdef LIBRW
-	// TODO
-#ifdef RW_OPENGL
+#ifdef RW_GL3
+	return rw::gl3::gl3Caps.dxtSupported != 0;
+#elif defined(RW_OPENGL)
 	return false;
 #else
 	return true;

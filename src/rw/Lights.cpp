@@ -67,14 +67,12 @@ SetLightsWithTimeOfDayColour(RpWorld *)
 			AmbientLightColourForFrame_PedsCarsAndObjects.green = 1.0f;
 			AmbientLightColourForFrame_PedsCarsAndObjects.blue = 1.0f;
 		}
-		RpLightSetColor(pAmbient, &AmbientLightColourForFrame);
 	}
 
 	if(pDirect){
 		DirectionalLightColourForFrame.red = CTimeCycle::GetDirectionalRed() * CCoronas::LightsMult;
 		DirectionalLightColourForFrame.green = CTimeCycle::GetDirectionalGreen() * CCoronas::LightsMult;
 		DirectionalLightColourForFrame.blue = CTimeCycle::GetDirectionalBlue() * CCoronas::LightsMult;
-		RpLightSetColor(pDirect, &DirectionalLightColourForFrame);
 
 		vecsun = CTimeCycle::m_VectorToSun[CTimeCycle::m_CurrentStoredValue];
 		vec1 = CVector(0.0f, 0.0f, 1.0f);
@@ -113,6 +111,29 @@ SetLightsWithTimeOfDayColour(RpWorld *)
 		DirectionalLightColourForFrame.blue = Min(1.0f, AmbientLightColourForFrame.blue * f1);
 #endif
 	}
+
+	// Night floor: keep peds/vehicles/weapons visible when timecycle
+	// ambient/directional approach black; daytime values unchanged.
+	AmbientLightColourForFrame.red = Max(0.10f, AmbientLightColourForFrame.red);
+	AmbientLightColourForFrame.green = Max(0.10f, AmbientLightColourForFrame.green);
+	AmbientLightColourForFrame.blue = Max(0.10f, AmbientLightColourForFrame.blue);
+	AmbientLightColourForFrame.alpha = 1.0f;
+
+	AmbientLightColourForFrame_PedsCarsAndObjects.red = Max(0.18f, AmbientLightColourForFrame_PedsCarsAndObjects.red);
+	AmbientLightColourForFrame_PedsCarsAndObjects.green = Max(0.18f, AmbientLightColourForFrame_PedsCarsAndObjects.green);
+	AmbientLightColourForFrame_PedsCarsAndObjects.blue = Max(0.18f, AmbientLightColourForFrame_PedsCarsAndObjects.blue);
+	AmbientLightColourForFrame_PedsCarsAndObjects.alpha = 1.0f;
+
+	DirectionalLightColourForFrame.red = Max(0.10f, DirectionalLightColourForFrame.red);
+	DirectionalLightColourForFrame.green = Max(0.10f, DirectionalLightColourForFrame.green);
+	DirectionalLightColourForFrame.blue = Max(0.10f, DirectionalLightColourForFrame.blue);
+	DirectionalLightColourForFrame.alpha = 1.0f;
+
+	// Brightness/floor applied above, now push to the actual lights.
+	if(pAmbient)
+		RpLightSetColor(pAmbient, &AmbientLightColourForFrame);
+	if(pDirect)
+		RpLightSetColor(pDirect, &DirectionalLightColourForFrame);
 }
 
 RpWorld*
@@ -130,14 +151,18 @@ LightsCreate(RpWorld *world)
 	color.red = 0.25f;
 	color.green = 0.25f;
 	color.blue = 0.2f;
+	color.alpha = 1.0f;
 	RpLightSetColor(pAmbient, &color);
+	debug("LightsCreate: Ambient (%.2f, %.2f, %.2f)\n", color.red, color.green, color.blue);
 
 	pDirect = RpLightCreate(rpLIGHTDIRECTIONAL);
 	RpLightSetFlags(pDirect, rpLIGHTLIGHTATOMICS);
 	color.red = 1.0f;
 	color.green = 0.85f;
 	color.blue = 0.45f;
+	color.alpha = 1.0f;
 	RpLightSetColor(pDirect, &color);
+	debug("LightsCreate: Directional (%.2f, %.2f, %.2f)\n", color.red, color.green, color.blue);
 	RpLightSetRadius(pDirect, 2.0f);
 	frame = RwFrameCreate();
 	RpLightSetFrame(pDirect, frame);
@@ -153,6 +178,7 @@ LightsCreate(RpWorld *world)
 		color.red = 1.0f;
 		color.green = 0.5f;
 		color.blue = 0.0f;
+		color.alpha = 1.0f;
 		RpLightSetColor(pExtraDirectionals[i], &color);
 		RpLightSetRadius(pExtraDirectionals[i], 2.0f);
 		frame = RwFrameCreate();
@@ -200,6 +226,7 @@ WorldReplaceNormalLightsWithScorched(RpWorld *world, float l)
 	color.red = l;
 	color.green = l;
 	color.blue = l;
+	color.alpha = 1.0f;
 	RpLightSetColor(pAmbient, &color);
 	RpLightSetFlags(pDirect, 0);
 }
@@ -239,6 +266,7 @@ AddAnExtraDirectionalLight(RpWorld *world, float dirx, float diry, float dirz, f
 	color.red = red;
 	color.green = green;
 	color.blue = blue;
+	color.alpha = 1.0f;
 	RpLightSetColor(pExtraDirectionals[n], &color);
 	dir = RwMatrixGetAt(RwFrameGetMatrix(RpLightGetFrame(pExtraDirectionals[n])));
 	dir->x = -dirx;
@@ -266,10 +294,12 @@ SetAmbientAndDirectionalColours(float f)
 	AmbientLightColour.red = AmbientLightColourForFrame.red * f;
 	AmbientLightColour.green = AmbientLightColourForFrame.green * f;
 	AmbientLightColour.blue = AmbientLightColourForFrame.blue * f;
+	AmbientLightColour.alpha = 1.0f;
 
 	DirectionalLightColour.red = DirectionalLightColourForFrame.red * f;
 	DirectionalLightColour.green = DirectionalLightColourForFrame.green * f;
 	DirectionalLightColour.blue = DirectionalLightColourForFrame.blue * f;
+	DirectionalLightColour.alpha = 1.0f;
 
 	RpLightSetColor(pAmbient, &AmbientLightColour);
 	RpLightSetColor(pDirect, &DirectionalLightColour);
@@ -283,10 +313,12 @@ SetFlashyColours(float f)
 		AmbientLightColour.red = 1.0f;
 		AmbientLightColour.green = 1.0f;
 		AmbientLightColour.blue = 1.0f;
+		AmbientLightColour.alpha = 1.0f;
 
 		DirectionalLightColour.red = DirectionalLightColourForFrame.red;
 		DirectionalLightColour.green = DirectionalLightColourForFrame.green;
 		DirectionalLightColour.blue = DirectionalLightColourForFrame.blue;
+		DirectionalLightColour.alpha = 1.0f;
 
 		RpLightSetColor(pAmbient, &AmbientLightColour);
 		RpLightSetColor(pDirect, &DirectionalLightColour);
@@ -303,10 +335,12 @@ SetFlashyColours_Mild(float f)
 		AmbientLightColour.red = 0.65f;
 		AmbientLightColour.green = 0.65f;
 		AmbientLightColour.blue = 0.65f;
+		AmbientLightColour.alpha = 1.0f;
 
 		DirectionalLightColour.red = DirectionalLightColourForFrame.red;
 		DirectionalLightColour.green = DirectionalLightColourForFrame.green;
 		DirectionalLightColour.blue = DirectionalLightColourForFrame.blue;
+		DirectionalLightColour.alpha = 1.0f;
 
 		RpLightSetColor(pAmbient, &AmbientLightColour);
 		RpLightSetColor(pDirect, &DirectionalLightColour);
@@ -321,10 +355,12 @@ SetBrightMarkerColours(float f)
 	AmbientLightColour.red = 0.6f;
 	AmbientLightColour.green = 0.6f;
 	AmbientLightColour.blue = 0.6f;
+	AmbientLightColour.alpha = 1.0f;
 
 	DirectionalLightColour.red = (1.0f - DirectionalLightColourForFrame.red) * 0.4f + DirectionalLightColourForFrame.red;
 	DirectionalLightColour.green = (1.0f - DirectionalLightColourForFrame.green) * 0.4f + DirectionalLightColourForFrame.green;
 	DirectionalLightColour.blue = (1.0f - DirectionalLightColourForFrame.blue) * 0.4f + DirectionalLightColourForFrame.blue;
+	DirectionalLightColour.alpha = 1.0f;
 
 	RpLightSetColor(pAmbient, &AmbientLightColour);
 	RpLightSetColor(pDirect, &DirectionalLightColour);
@@ -379,11 +415,14 @@ SetAmbientColoursToIndicateRoadGroup(int i)
 	AmbientLightColour.red   = IndicateR[i%7]/255.0f;
 	AmbientLightColour.green = IndicateG[i%7]/255.0f;
 	AmbientLightColour.blue  = IndicateB[i%7]/255.0f;
+	AmbientLightColour.alpha = 1.0f;
 	RpLightSetColor(pAmbient, &AmbientLightColour);
 }
 
 void
 SetAmbientColours(RwRGBAReal *color)
 {
-	RpLightSetColor(pAmbient, color);
+	RwRGBAReal c = *color;
+	c.alpha = 1.0f;
+	RpLightSetColor(pAmbient, &c);
 }

@@ -21,6 +21,8 @@ object GameSettings {
     private const val KEY_FPS = "fps_cap"
     private const val KEY_DYNRES = "dynamic_resolution"
     private const val KEY_FPS_OVERLAY = "fps_overlay"
+    private const val KEY_SETTINGS_VERSION = "settings_version"
+    private const val CURRENT_SETTINGS_VERSION = 1
 
     private val RENDER_SCALE = intArrayOf(55, 85, 100)
     private val LOD_SCALE = floatArrayOf(0.50f, 0.85f, 1.15f)
@@ -34,13 +36,27 @@ object GameSettings {
         "Full phone resolution. Best on fast phones. Traffic density 100%."
     )
 
-    // Scale really applied by GameActivity to the game surface (0.40..1.00).
+    // Scale really applied by GameActivity to the game surface (0.35..1.00).
     // TouchControlsView uses it to map menu taps to the smaller game picture.
     @Volatile
     private var activeRenderScale = 1.0f
 
     @JvmStatic
+    fun migrateIfNeeded(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getInt(KEY_SETTINGS_VERSION, 0) < CURRENT_SETTINGS_VERSION) {
+            prefs.edit()
+                .putInt(KEY_PROFILE, PROFILE_PERFORMANCE)
+                .putInt(KEY_FPS, 30)
+                .putBoolean(KEY_DYNRES, true)
+                .putInt(KEY_SETTINGS_VERSION, CURRENT_SETTINGS_VERSION)
+                .apply()
+        }
+    }
+
+    @JvmStatic
     fun getProfile(context: Context): Int {
+        migrateIfNeeded(context)
         val profile = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_PROFILE, PROFILE_PERFORMANCE)
         return clampProfile(profile)
@@ -48,8 +64,16 @@ object GameSettings {
 
     @JvmStatic
     fun setProfile(context: Context, profile: Int) {
+        val clamped = clampProfile(profile)
+        // Selecting a profile also resets the frame cap to that profile's
+        // default, so tapping PERFORMANCE really gives 30 fps even if 60
+        // was picked before. The 30/60 chips can still override afterwards.
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(KEY_PROFILE, clampProfile(profile)).apply()
+            .edit()
+            .putInt(KEY_PROFILE, clamped)
+            .putInt(KEY_FPS, if (clamped == PROFILE_PERFORMANCE) 30 else 60)
+            .putInt(KEY_SETTINGS_VERSION, CURRENT_SETTINGS_VERSION)
+            .apply()
     }
 
     @JvmStatic
@@ -74,7 +98,10 @@ object GameSettings {
     fun setFpsCap(context: Context, fps: Int) {
         val value = if (fps <= 30) 30 else 60
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putInt(KEY_FPS, value).apply()
+            .edit()
+            .putInt(KEY_FPS, value)
+            .putInt(KEY_SETTINGS_VERSION, CURRENT_SETTINGS_VERSION)
+            .apply()
     }
 
     @JvmStatic
@@ -93,7 +120,7 @@ object GameSettings {
     fun getDynamicResolutionMaxPercent(context: Context): Int = getRenderScalePercent(context)
 
     @JvmStatic
-    fun getDynamicResolutionMinPercent(context: Context): Int = max(40, getDynamicResolutionMaxPercent(context) - 30)
+    fun getDynamicResolutionMinPercent(context: Context): Int = max(35, getDynamicResolutionMaxPercent(context) - 30)
 
     @JvmStatic
     fun getFpsOverlay(context: Context): Boolean {
@@ -118,7 +145,7 @@ object GameSettings {
 
     @JvmStatic
     fun setActiveRenderScale(scale: Float) {
-        activeRenderScale = if (scale in 0.4f..1.0f) scale else 1.0f
+        activeRenderScale = if (scale in 0.35f..1.0f) scale else 1.0f
     }
 
     private fun clampProfile(profile: Int): Int = profile.coerceIn(PROFILE_PERFORMANCE, PROFILE_COUNT - 1)

@@ -40,6 +40,10 @@ long _dwOperatingSystemVersion;
 #include "IniFile.h"
 #include "Population.h"
 #include "CarCtrl.h"
+#include "postfx.h"
+#include "custompipes.h"
+#include "RwHelper.h"
+#include "MBlur.h"
 extern char* StorageRootBuffer;
 #endif
 
@@ -91,11 +95,114 @@ static int s_androidDynResCur = 100;
 static Uint64 s_androidFramePeriod = 0;
 static Uint64 s_androidFrameNext = 0;
 static Uint64 s_androidFrameStart = 0;
+static Uint64 s_androidLastPaceExit = 0;
 static float s_androidDynResEMA = 0.0f;
 static int s_androidFramesSinceEval = 0;
 static int s_androidFramesSinceChange = 1000000;
 static int s_androidConsecutiveFast = 0;
 static jmethodID s_androidApplyDynScaleMethod = nullptr;
+static int s_androidProfile = -1;
+
+int AndroidGetProfile(void)
+{
+	if (s_androidProfile >= 0 && s_androidProfile <= 2)
+		return s_androidProfile;
+	if (s_androidLodScale <= 0.60f)
+		return 0;
+	if (s_androidLodScale <= 0.95f)
+		return 1;
+	return 2;
+}
+
+// Heavy reVC.ini graphics options are not tied to the launcher profile, so a
+// previously saved Neo/colour-filter/MSAA value silently defeats Performance.
+// Clamp them for this launch (SaveINISettings later persists the clamped set).
+static void _AndroidClampHeavyOptions(void)
+{
+	int profile = AndroidGetProfile();
+	int postfx = -1;
+	int pipe = -1;
+	int island = -1;
+	if (profile == 0) {
+#ifdef EXTENDED_COLOURFILTER
+		CPostFX::EffectSwitch = CPostFX::POSTFX_OFF;
+		CPostFX::MotionBlurOn = false;
+#endif
+		CMBlur::BlurOn = false;
+		FrontEndMenuManager.m_nPrefsMSAALevel = 0;
+#ifdef NO_ISLAND_LOADING
+		FrontEndMenuManager.m_PrefsIslandLoading = CMenuManager::ISLAND_LOADING_LOW;
+#endif
+#if defined(LIBRW) && defined(EXTENDED_PIPELINES)
+		CustomPipes::VehiclePipeSwitch = CustomPipes::VEHICLEPIPE_MATFX;
+		CustomPipes::RimlightEnable = false;
+		CustomPipes::LightmapEnable = false;
+		CustomPipes::GlossEnable = false;
+#endif
+		gPS2alphaTest = false;
+#ifdef NEW_RENDERER
+		gbNewRenderer = false;
+#endif
+	} else if (profile == 1) {
+		FrontEndMenuManager.m_nPrefsMSAALevel = 0;
+#if defined(LIBRW) && defined(EXTENDED_PIPELINES)
+		CustomPipes::VehiclePipeSwitch = CustomPipes::VEHICLEPIPE_MATFX;
+		CustomPipes::RimlightEnable = false;
+		CustomPipes::LightmapEnable = false;
+		CustomPipes::GlossEnable = false;
+#endif
+	}
+#ifdef EXTENDED_COLOURFILTER
+	postfx = CPostFX::EffectSwitch;
+#endif
+#if defined(LIBRW) && defined(EXTENDED_PIPELINES)
+	pipe = CustomPipes::VehiclePipeSwitch;
+#endif
+#ifdef NO_ISLAND_LOADING
+	island = FrontEndMenuManager.m_PrefsIslandLoading;
+#endif
+	debug("Android profile %d applied: msaa %d, postfx %d, vehiclepipe %d, island %d\n",
+		profile, FrontEndMenuManager.m_nPrefsMSAALevel, postfx, pipe, island);
+}
+
+static int s_androidNativeWidth = 0;
+static int s_androidNativeHeight = 0;
+
+void resizeCB(int width, int height);
+
+static void
+_AndroidRenderSize(int percent, int *outW, int *outH)
+{
+	SDL_DisplayMode mode;
+	if (SDL_GetCurrentDisplayMode(0, &mode) == 0 && mode.w > 0 && mode.h > 0) {
+		s_androidNativeWidth = mode.w;
+		s_androidNativeHeight = mode.h;
+	}
+	int natW = s_androidNativeWidth > 0 ? s_androidNativeWidth : RsGlobal.maximumWidth;
+	int natH = s_androidNativeHeight > 0 ? s_androidNativeHeight : RsGlobal.maximumHeight;
+	if (natW < natH) { int tmp = natW; natW = natH; natH = tmp; } // landscape game, display mode may report portrait
+	int targetW = ((natW * percent / 100) + 4) / 8 * 8;
+	int targetH = ((natH * percent / 100) + 4) / 8 * 8;
+	if (targetW < 320) targetW = 320;
+	if (targetH < 240) targetH = 240;
+
+	if (PSGLOBAL(window)) {
+		int winW = 0, winH = 0;
+		SDL_GetWindowSize(PSGLOBAL(window), &winW, &winH);
+		if (winW > 0 && winH > 0) {
+			// Kotlin already fixed-size scaled surface; avoid double-shrink, match EGL
+			int dw = winW > targetW ? winW - targetW : targetW - winW;
+			int dh = winH > targetH ? winH - targetH : targetH - winH;
+			if (dw <= targetW * 3 / 100 && dh <= targetH * 3 / 100) {
+				targetW = winW;
+				targetH = winH;
+			}
+		}
+	}
+
+	if (outW) *outW = targetW;
+	if (outH) *outH = targetH;
+}
 #endif
 
 #ifdef DETECT_JOYSTICK_MENU
@@ -204,6 +311,12 @@ _AndroidApplyDynamicRenderScale(void)
         debug("Android: dynres: exception in applyDynamicRenderScale, disabling\n");
         s_androidDynResEnabled = 0;
     }
+    if (s_androidDynResEnabled) {
+        // Resize camera raster directly; setFixedSize may not emit an SDL resize event.
+        int w, h;
+        _AndroidRenderSize(s_androidDynResCur, &w, &h);
+        resizeCB(w, h);
+    }
 }
 
 static void
@@ -223,24 +336,32 @@ _AndroidPaceFrame(void)
 
     if (s_androidDynResEnabled && s_androidFrameStart != 0) {
         float workMs = (float)((double)(now - s_androidFrameStart) * 1000.0 / (double)freq);
-        if (workMs > 0.0f && workMs <= 150.0f) {
+        float sample = workMs;
+        if (s_androidLastPaceExit != 0) {
+            // Present-to-present catches GPU-queue time workMs misses, but only
+            // when a deadline was actually missed; at steady cap it equals the
+            // period and would block dynres step-up forever.
+            float intervalMs = (float)((double)(now - s_androidLastPaceExit) * 1000.0 / (double)freq);
+            if (intervalMs > sample && intervalMs > (1000.0f / (float)s_androidFrameLimit) * 1.12f)
+                sample = intervalMs;
+        }
+        if (sample > 0.0f && sample <= 150.0f) {
             if (s_androidDynResEMA == 0.0f)
-                s_androidDynResEMA = workMs;
+                s_androidDynResEMA = sample;
             else
-                s_androidDynResEMA = s_androidDynResEMA * 0.92f + workMs * 0.08f;
+                s_androidDynResEMA = s_androidDynResEMA * 0.85f + sample * 0.15f;
 
             s_androidFramesSinceEval++;
             s_androidFramesSinceChange++;
 
-            if (s_androidFramesSinceEval >= 90 && s_androidFramesSinceChange >= 180) {
+            if (s_androidFramesSinceEval >= 30 && s_androidFramesSinceChange >= 45) {
                 s_androidFramesSinceEval = 0;
                 float target = 1000.0f / (float)s_androidFrameLimit;
                 int oldCur = s_androidDynResCur;
 
                 if (s_androidDynResEMA > target * 1.12f) {
                     s_androidConsecutiveFast = 0;
-                    int step = (s_androidDynResEMA > target * 1.6f) ? 10 : 5;
-                    s_androidDynResCur -= step;
+                    s_androidDynResCur -= 10;
                     if (s_androidDynResCur < s_androidDynResMin)
                         s_androidDynResCur = s_androidDynResMin;
                 } else if (s_androidDynResEMA < target * 0.65f) {
@@ -270,20 +391,29 @@ _AndroidPaceFrame(void)
 
     s_androidFrameNext += s_androidFramePeriod;
     if (now >= s_androidFrameNext) {
-        s_androidFrameStart = SDL_GetPerformanceCounter();
+        Uint64 cur = SDL_GetPerformanceCounter();
+        s_androidFrameStart = cur;
+        s_androidLastPaceExit = cur;
         return;
     }
 
     Uint64 remain = s_androidFrameNext - now;
-    // Leave about 1 ms so SDL_Delay does not oversleep past the next frame.
-    Uint64 margin = freq / 1000;
+    // Sleep to 2 ms before the deadline, then spin: SDL_Delay alone oversleeps
+    // by ~1 ms+ with phase unsynced to vsync, causing uneven frame display.
+    Uint64 margin = freq / 500;
     if (remain > margin) {
         Uint64 sleepMs = (remain - margin) * 1000 / freq;
         if (sleepMs > 0)
             SDL_Delay((Uint32)sleepMs);
     }
-
-    s_androidFrameStart = SDL_GetPerformanceCounter();
+    Uint64 spinStart = SDL_GetPerformanceCounter();
+    if (spinStart < s_androidFrameNext && (s_androidFrameNext - spinStart) < freq / 100) {
+        while (SDL_GetPerformanceCounter() < s_androidFrameNext)
+            ;
+    }
+    Uint64 cur = SDL_GetPerformanceCounter();
+    s_androidFrameStart = cur;
+    s_androidLastPaceExit = cur;
 }
 #endif
 
@@ -527,6 +657,7 @@ psInitialize(void)
     }
     // Profile-tied lower ped/car density on phones; applied after LoadSettings so it wins over reVC.ini sliders for this launch;
     // values 0.5/0.8/1.0 never equal the 0.6 sentinel in CGame::Initialise so gta3.ini won't override.
+    _AndroidClampHeavyOptions();
     debug("Android: frame cap %d fps, draw distance scale %.2f, density scale %.2f, perf overlay %s, dynres %d (min %d, max %d, cur %d)\n",
           s_androidFrameLimit, CRenderer::ms_lodDistScale, s_androidDensityScale, s_androidPerfOverlay ? "on" : "off", s_androidDynResEnabled, s_androidDynResMin, s_androidDynResMax, s_androidDynResCur);
 #endif
@@ -881,10 +1012,23 @@ psSelectDevice()
 		PSGLOBAL(fullScreen) = TRUE;
 	}
 #else
+#if defined ANDROID
+    // Persisted prefs/native size defeated the render scale: camera raster
+    // must match the scaled surface, so derive it from the display + profile.
+    {
+        int w, h;
+        _AndroidRenderSize(s_androidDynResMax, &w, &h);
+        FrontEndMenuManager.m_nPrefsWidth = w;
+        FrontEndMenuManager.m_nPrefsHeight = h;
+        RsGlobal.maximumWidth = RsGlobal.width = w;
+        RsGlobal.maximumHeight = RsGlobal.height = h;
+    }
+#else
     RsGlobal.maximumWidth = FrontEndMenuManager.m_nPrefsWidth;
     RsGlobal.maximumHeight = FrontEndMenuManager.m_nPrefsHeight;
     RsGlobal.width = FrontEndMenuManager.m_nPrefsWidth;
     RsGlobal.height = FrontEndMenuManager.m_nPrefsHeight;
+#endif
 
     PSGLOBAL(fullScreen) = !FrontEndMenuManager.m_nPrefsWindowed;
 #endif
@@ -1307,10 +1451,12 @@ void resizeCB(int width, int height) {
     */
     /* redraw window */
 
+#ifndef ANDROID
     if (RwInitialised && gGameState == GS_PLAYING_GAME)
     {
         RsEventHandler(rsIDLE, (void *)TRUE);
     }
+#endif
 
     if (RwInitialised && height > 0 && width > 0) {
         if (width == (int)RsGlobal.maximumWidth && height == (int)RsGlobal.maximumHeight)
@@ -1321,6 +1467,8 @@ void resizeCB(int width, int height) {
         // TODO fix artifacts of resizing with mouse
         RsGlobal.maximumHeight = height;
         RsGlobal.maximumWidth = width;
+        RsGlobal.width = width;
+        RsGlobal.height = height;
 
         r.x = 0;
         r.y = 0;
@@ -1628,15 +1776,20 @@ main(int argc, char *argv[])
         }
         else if(strcmp(argv[i], "--dynres-min") == 0 && i + 1 < argc) {
             int m = atoi(argv[++i]);
-            if(m >= 40 && m <= 100)
+            if(m >= 35 && m <= 100)
                 s_androidDynResMin = m;
         }
         else if(strcmp(argv[i], "--dynres-max") == 0 && i + 1 < argc) {
             int m = atoi(argv[++i]);
-            if(m >= 40 && m <= 100) {
+            if(m >= 35 && m <= 100) {
                 s_androidDynResMax = m;
                 s_androidDynResCur = m;
             }
+        }
+        else if(strcmp(argv[i], "--profile") == 0 && i + 1 < argc) {
+            int profile = atoi(argv[++i]);
+            if(profile >= 0 && profile <= 2)
+                s_androidProfile = profile;
         }
 #endif
     }
