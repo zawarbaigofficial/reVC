@@ -51,7 +51,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var folderView: TextView
     private lateinit var profileDescription: TextView
     private lateinit var accessButton: Button
+    private lateinit var fpsOverlayButton: Button
     private lateinit var startButton: Button
+    private val fpsButtons = arrayOfNulls<Button>(2)
+    private lateinit var dynResChip: Button
+    private lateinit var dynResDescription: TextView
     private val profileButtons = arrayOfNulls<Button>(GameSettings.PROFILE_COUNT)
 
     @Suppress("DEPRECATION")
@@ -232,6 +236,90 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
+        // --- Frame Rate -----------------------------------------------------
+        card.addView(sectionLabel("FRAME RATE"), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(20) })
+
+        val fpsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        card.addView(fpsRow, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(10) })
+
+        val fpsValues = intArrayOf(30, 60)
+        for (i in fpsValues.indices) {
+            val fpsVal = fpsValues[i]
+            val chip = Button(this).apply {
+                text = "$fpsVal FPS"
+                isAllCaps = true
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+                typeface = Typeface.DEFAULT_BOLD
+                letterSpacing = 0.04f
+                gravity = Gravity.CENTER
+                setPadding(0, 0, 0, 0)
+                minWidth = 0
+                minimumWidth = 0
+                minHeight = 0
+                minimumHeight = 0
+                includeFontPadding = false
+                stateListAnimator = null
+                isFocusable = true
+                setOnClickListener { selectFps(fpsVal) }
+                setOnFocusChangeListener { v, _ ->
+                    refreshProfileSelection()
+                    animateFocus(v, v.hasFocus())
+                }
+            }
+            fpsRow.addView(chip, LinearLayout.LayoutParams(0, dp(46), 1f).apply {
+                leftMargin = dp(4)
+                rightMargin = dp(4)
+            })
+            fpsButtons[i] = chip
+        }
+
+        // --- Dynamic Resolution ---------------------------------------------
+        card.addView(sectionLabel("DYNAMIC RESOLUTION"), LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(20) })
+
+        dynResChip = makeChipButton("", { toggleDynRes() })
+        card.addView(dynResChip, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ).apply { topMargin = dp(10) })
+
+        dynResDescription = addDescTextView(card).apply {
+            text = "Lowers render resolution when frame rate drops and raises it again when there is headroom."
+        }
+
+        fpsOverlayButton = Button(this).apply {
+            isAllCaps = true
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            typeface = Typeface.DEFAULT_BOLD
+            letterSpacing = 0.05f
+            includeFontPadding = false
+            setPadding(dp(12), 0, dp(12), 0)
+            minHeight = 0
+            minimumHeight = 0
+            stateListAnimator = null
+            isFocusable = true
+            background = makeSecondaryButton(false)
+            setOnClickListener {
+                val newState = !GameSettings.getFpsOverlay(this@MainActivity)
+                GameSettings.setFpsOverlay(this@MainActivity, newState)
+                refreshFpsOverlayButton()
+                note("LAUNCHER: fps overlay=$newState")
+            }
+            setOnFocusChangeListener { v, _ ->
+                background = makeSecondaryButton(v.hasFocus())
+                animateFocus(v, v.hasFocus(), 1.03f)
+            }
+        }
+        card.addView(fpsOverlayButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(46)).apply { topMargin = dp(10) })
+
         // --- Buttons --------------------------------------------------------
         startButton = Button(this).apply {
             text = "START GAME"
@@ -363,6 +451,19 @@ class MainActivity : AppCompatActivity() {
         note("LAUNCHER: graphics profile=${GameSettings.getProfileName(profile)}")
     }
 
+    private fun selectFps(fps: Int) {
+        GameSettings.setFpsCap(this, fps)
+        refreshProfileSelection()
+        note("LAUNCHER: fps cap=$fps")
+    }
+
+    private fun toggleDynRes() {
+        val current = GameSettings.isDynamicResolutionEnabled(this)
+        GameSettings.setDynamicResolutionEnabled(this, !current)
+        refreshProfileSelection()
+        note("LAUNCHER: dynamic resolution=${!current}")
+    }
+
     private fun refreshProfileSelection() {
         val active = GameSettings.getProfile(this)
         for (i in profileButtons.indices) {
@@ -373,6 +474,33 @@ class MainActivity : AppCompatActivity() {
             chip.setTextColor(if (selected && !focused) COLOR_DARK_TEXT else Color.WHITE)
         }
         profileDescription.text = GameSettings.getProfileDescription(active)
+
+        val activeFps = GameSettings.getFpsCap(this)
+        val fpsVals = intArrayOf(30, 60)
+        for (i in fpsButtons.indices) {
+            val chip = fpsButtons[i] ?: continue
+            val selected = fpsVals[i] == activeFps
+            val focused = chip.hasFocus()
+            chip.background = makeProfileChip(selected, focused)
+            chip.setTextColor(if (selected && !focused) COLOR_DARK_TEXT else Color.WHITE)
+        }
+
+        if (::dynResChip.isInitialized) {
+            val dynResActive = GameSettings.isDynamicResolutionEnabled(this)
+            val dynResFocused = dynResChip.hasFocus()
+            dynResChip.text = if (dynResActive) "ON" else "OFF"
+            dynResChip.background = makeProfileChip(dynResActive, dynResFocused)
+            dynResChip.setTextColor(if (dynResActive && !dynResFocused) COLOR_DARK_TEXT else Color.WHITE)
+        }
+
+        refreshFpsOverlayButton()
+    }
+
+    private fun refreshFpsOverlayButton() {
+        if (!::fpsOverlayButton.isInitialized) return
+        val enabled = GameSettings.getFpsOverlay(this)
+        fpsOverlayButton.text = if (enabled) "FPS OVERLAY + FRAME LOG: ON" else "FPS OVERLAY + FRAME LOG: OFF"
+        fpsOverlayButton.background = makeSecondaryButton(fpsOverlayButton.hasFocus())
     }
 
     private fun refresh() {
@@ -447,6 +575,40 @@ class MainActivity : AppCompatActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         return value
+    }
+
+    private fun makeChipButton(txt: String, onClick: () -> Unit): Button = Button(this).apply {
+        text = txt
+        isAllCaps = true
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        letterSpacing = 0.04f
+        gravity = Gravity.CENTER
+        setPadding(0, 0, 0, 0)
+        minWidth = 0
+        minimumWidth = 0
+        minHeight = 0
+        minimumHeight = 0
+        includeFontPadding = false
+        stateListAnimator = null
+        isFocusable = true
+        setOnClickListener { onClick() }
+        setOnFocusChangeListener { v, _ ->
+            refreshProfileSelection()
+            animateFocus(v, v.hasFocus())
+        }
+    }
+
+    private fun addDescTextView(parent: LinearLayout): TextView {
+        val tv = TextView(this).apply {
+            setTextColor(COLOR_SOFT)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setPadding(dp(4), dp(9), dp(4), 0)
+        }
+        parent.addView(tv, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return tv
     }
 
     private fun addDivider(parent: LinearLayout) {

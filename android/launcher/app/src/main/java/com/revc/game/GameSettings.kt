@@ -1,6 +1,7 @@
 package com.revc.game
 
 import android.content.Context
+import kotlin.math.max
 
 /**
  * Phone settings shared by the start screen and the game activity.
@@ -17,19 +18,23 @@ object GameSettings {
 
     private const val PREFS = "revc_mobile_settings"
     private const val KEY_PROFILE = "quality_profile"
+    private const val KEY_FPS = "fps_cap"
+    private const val KEY_DYNRES = "dynamic_resolution"
+    private const val KEY_FPS_OVERLAY = "fps_overlay"
 
-    private val RENDER_SCALE = intArrayOf(70, 85, 100)
-    private val LOD_SCALE = floatArrayOf(0.65f, 0.85f, 1.15f)
+    private val RENDER_SCALE = intArrayOf(55, 85, 100)
+    private val LOD_SCALE = floatArrayOf(0.50f, 0.85f, 1.15f)
+    private val DENSITY_SCALE = floatArrayOf(0.50f, 0.80f, 1.00f)
 
     private val PROFILE_NAMES = arrayOf("PERFORMANCE", "BALANCED", "ULTRA")
 
     private val PROFILE_DESCRIPTIONS = arrayOf(
-        "Best speed while driving. Draws the game at 70% of screen resolution.",
-        "Good speed with a sharper picture. Draws the game at 85% of screen resolution.",
-        "Full phone resolution. Best on fast phones."
+        "Best speed while driving. Draws the game at 55% of screen resolution. Traffic density 50%.",
+        "Good speed with a sharper picture. Draws the game at 85% of screen resolution. Traffic density 80%.",
+        "Full phone resolution. Best on fast phones. Traffic density 100%."
     )
 
-    // Scale really applied by GameActivity to the game surface (0.70..1.00).
+    // Scale really applied by GameActivity to the game surface (0.40..1.00).
     // TouchControlsView uses it to map menu taps to the smaller game picture.
     @Volatile
     private var activeRenderScale = 1.0f
@@ -53,6 +58,54 @@ object GameSettings {
     /** Detail draw distance scale passed to the engine as --lod. */
     @JvmStatic
     fun getLodScale(context: Context): Float = LOD_SCALE[getProfile(context)]
+
+    /** Traffic density scale corresponding to the quality profile. */
+    @JvmStatic
+    fun getDensityScale(context: Context): Float = DENSITY_SCALE[getProfile(context)]
+
+    @JvmStatic
+    fun getFpsCap(context: Context): Int {
+        val fps = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getInt(KEY_FPS, -1)
+        if (fps == 30 || fps == 60) return fps
+        return if (getProfile(context) == PROFILE_PERFORMANCE) 30 else 60
+    }
+
+    @JvmStatic
+    fun setFpsCap(context: Context, fps: Int) {
+        val value = if (fps <= 30) 30 else 60
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_FPS, value).apply()
+    }
+
+    @JvmStatic
+    fun isDynamicResolutionEnabled(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DYNRES, true)
+    }
+
+    @JvmStatic
+    fun setDynamicResolutionEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_DYNRES, enabled).apply()
+    }
+
+    @JvmStatic
+    fun getDynamicResolutionMaxPercent(context: Context): Int = getRenderScalePercent(context)
+
+    @JvmStatic
+    fun getDynamicResolutionMinPercent(context: Context): Int = max(40, getDynamicResolutionMaxPercent(context) - 30)
+
+    @JvmStatic
+    fun getFpsOverlay(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FPS_OVERLAY, false)
+    }
+
+    @JvmStatic
+    fun setFpsOverlay(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_FPS_OVERLAY, enabled).apply()
+    }
 
     @JvmStatic
     fun getProfileName(profile: Int): String = PROFILE_NAMES[clampProfile(profile)]

@@ -37,6 +37,9 @@ long _dwOperatingSystemVersion;
 #include <jni.h>
 #include "JavaWrapper.h"
 #include "TouchControls.h"
+#include "IniFile.h"
+#include "Population.h"
+#include "CarCtrl.h"
 extern char* StorageRootBuffer;
 #endif
 
@@ -78,8 +81,21 @@ RwUInt32 gGameState;
 // Phone frame pacing and draw distance, set from the launcher arguments.
 static int s_androidFrameLimit = 60;
 static float s_androidLodScale = 0.0f;
+static float s_androidDensityScale = 0.0f;
+static bool s_androidPerfOverlay = false;
+static Uint64 s_androidLastPresent = 0;
+static int s_androidDynResEnabled = 0;
+static int s_androidDynResMin = 60;
+static int s_androidDynResMax = 100;
+static int s_androidDynResCur = 100;
 static Uint64 s_androidFramePeriod = 0;
 static Uint64 s_androidFrameNext = 0;
+static Uint64 s_androidFrameStart = 0;
+static float s_androidDynResEMA = 0.0f;
+static int s_androidFramesSinceEval = 0;
+static int s_androidFramesSinceChange = 1000000;
+static int s_androidConsecutiveFast = 0;
+static jmethodID s_androidApplyDynScaleMethod = nullptr;
 #endif
 
 #ifdef DETECT_JOYSTICK_MENU
@@ -148,6 +164,49 @@ psCameraBeginUpdate(RwCamera *camera)
 // slowed down any more.
 //
 static void
+_AndroidApplyDynamicRenderScale(void)
+{
+    if (!s_androidDynResEnabled)
+        return;
+    if (!g_pJavaWrapper || !g_pJavaWrapper->activity) {
+        debug("Android: dynres: activity is null, disabling\n");
+        s_androidDynResEnabled = 0;
+        return;
+    }
+    JNIEnv *env = CJavaWrapper::GetEnv();
+    if (!env) {
+        debug("Android: dynres: JNIEnv is null, disabling\n");
+        s_androidDynResEnabled = 0;
+        return;
+    }
+    jclass clazz = env->GetObjectClass(g_pJavaWrapper->activity);
+    if (!clazz) {
+        env->ExceptionClear();
+        debug("Android: dynres: failed to get activity class, disabling\n");
+        s_androidDynResEnabled = 0;
+        return;
+    }
+    if (!s_androidApplyDynScaleMethod) {
+        s_androidApplyDynScaleMethod = env->GetMethodID(clazz, "applyDynamicRenderScale", "(I)V");
+        if (!s_androidApplyDynScaleMethod) {
+            env->ExceptionClear();
+            env->DeleteLocalRef(clazz);
+            debug("Android: dynres: failed to find applyDynamicRenderScale method, disabling\n");
+            s_androidDynResEnabled = 0;
+            return;
+        }
+    }
+    env->CallVoidMethod(g_pJavaWrapper->activity, s_androidApplyDynScaleMethod, (jint)s_androidDynResCur);
+    env->DeleteLocalRef(clazz);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        debug("Android: dynres: exception in applyDynamicRenderScale, disabling\n");
+        s_androidDynResEnabled = 0;
+    }
+}
+
+static void
 _AndroidPaceFrame(void)
 {
     if (s_androidFrameLimit <= 0)
@@ -161,12 +220,59 @@ _AndroidPaceFrame(void)
         s_androidFramePeriod = freq / (Uint64)s_androidFrameLimit;
 
     Uint64 now = SDL_GetPerformanceCounter();
+
+    if (s_androidDynResEnabled && s_androidFrameStart != 0) {
+        float workMs = (float)((double)(now - s_androidFrameStart) * 1000.0 / (double)freq);
+        if (workMs > 0.0f && workMs <= 150.0f) {
+            if (s_androidDynResEMA == 0.0f)
+                s_androidDynResEMA = workMs;
+            else
+                s_androidDynResEMA = s_androidDynResEMA * 0.92f + workMs * 0.08f;
+
+            s_androidFramesSinceEval++;
+            s_androidFramesSinceChange++;
+
+            if (s_androidFramesSinceEval >= 90 && s_androidFramesSinceChange >= 180) {
+                s_androidFramesSinceEval = 0;
+                float target = 1000.0f / (float)s_androidFrameLimit;
+                int oldCur = s_androidDynResCur;
+
+                if (s_androidDynResEMA > target * 1.12f) {
+                    s_androidConsecutiveFast = 0;
+                    int step = (s_androidDynResEMA > target * 1.6f) ? 10 : 5;
+                    s_androidDynResCur -= step;
+                    if (s_androidDynResCur < s_androidDynResMin)
+                        s_androidDynResCur = s_androidDynResMin;
+                } else if (s_androidDynResEMA < target * 0.65f) {
+                    s_androidConsecutiveFast++;
+                    if (s_androidConsecutiveFast >= 2) {
+                        s_androidConsecutiveFast = 0;
+                        s_androidDynResCur += 5;
+                        if (s_androidDynResCur > s_androidDynResMax)
+                            s_androidDynResCur = s_androidDynResMax;
+                    }
+                } else {
+                    s_androidConsecutiveFast = 0;
+                }
+
+                if (s_androidDynResCur != oldCur) {
+                    debug("Android: dynres: %d -> %d (EMA=%.2f ms, target=%.2f ms)\n",
+                          oldCur, s_androidDynResCur, s_androidDynResEMA, target);
+                    s_androidFramesSinceChange = 0;
+                    _AndroidApplyDynamicRenderScale();
+                }
+            }
+        }
+    }
+
     if (s_androidFrameNext == 0 || now > s_androidFrameNext + s_androidFramePeriod * 2)
         s_androidFrameNext = now;
 
     s_androidFrameNext += s_androidFramePeriod;
-    if (now >= s_androidFrameNext)
+    if (now >= s_androidFrameNext) {
+        s_androidFrameStart = SDL_GetPerformanceCounter();
         return;
+    }
 
     Uint64 remain = s_androidFrameNext - now;
     // Leave about 1 ms so SDL_Delay does not oversleep past the next frame.
@@ -176,6 +282,8 @@ _AndroidPaceFrame(void)
         if (sleepMs > 0)
             SDL_Delay((Uint32)sleepMs);
     }
+
+    s_androidFrameStart = SDL_GetPerformanceCounter();
 }
 #endif
 
@@ -189,6 +297,15 @@ psCameraShowRaster(RwCamera *camera)
     // On Android, waiting for vsync can make the game stutter on phones whose
     // display refresh does not match the game's frame rate. Present without
     // waiting and pace the loop ourselves.
+    if (s_androidPerfOverlay) {
+        Uint64 freq = SDL_GetPerformanceFrequency();
+        Uint64 now = SDL_GetPerformanceCounter();
+        if (freq > 0 && s_androidLastPresent != 0) {
+            float ms = (float)((double)(now - s_androidLastPresent) * 1000.0 / (double)freq);
+            AndroidPerfRecordFrame(ms);
+        }
+        s_androidLastPresent = now;
+    }
     RwCameraShowRaster(camera, PSGLOBAL(window), rwRASTERFLIPDONTWAIT);
     _AndroidPaceFrame();
 #elif defined(LEGACY_MENU_OPTIONS)
@@ -401,8 +518,17 @@ psInitialize(void)
         FrontEndMenuManager.m_PrefsLOD = s_androidLodScale;
         CRenderer::ms_lodDistScale = s_androidLodScale;
     }
-    debug("Android: frame cap %d fps, draw distance scale %.2f\n",
-          s_androidFrameLimit, CRenderer::ms_lodDistScale);
+    if (s_androidDensityScale > 0.0f) {
+        CIniFile::PedNumberMultiplier = s_androidDensityScale;
+        CIniFile::CarNumberMultiplier = s_androidDensityScale;
+        CPopulation::MaxNumberOfPedsInUse = (int32)(DEFAULT_MAX_NUMBER_OF_PEDS * s_androidDensityScale);
+        CPopulation::MaxNumberOfPedsInUseInterior = (int32)(DEFAULT_MAX_NUMBER_OF_PEDS_INTERIOR * s_androidDensityScale);
+        CCarCtrl::MaxNumberOfCarsInUse = (int32)(DEFAULT_MAX_NUMBER_OF_CARS * s_androidDensityScale);
+    }
+    // Profile-tied lower ped/car density on phones; applied after LoadSettings so it wins over reVC.ini sliders for this launch;
+    // values 0.5/0.8/1.0 never equal the 0.6 sentinel in CGame::Initialise so gta3.ini won't override.
+    debug("Android: frame cap %d fps, draw distance scale %.2f, density scale %.2f, perf overlay %s, dynres %d (min %d, max %d, cur %d)\n",
+          s_androidFrameLimit, CRenderer::ms_lodDistScale, s_androidDensityScale, s_androidPerfOverlay ? "on" : "off", s_androidDynResEnabled, s_androidDynResMin, s_androidDynResMax, s_androidDynResCur);
 #endif
 
 #ifndef __APPLE__
@@ -1187,6 +1313,9 @@ void resizeCB(int width, int height) {
     }
 
     if (RwInitialised && height > 0 && width > 0) {
+        if (width == (int)RsGlobal.maximumWidth && height == (int)RsGlobal.maximumHeight)
+            return;
+
         RwRect r;
 
         // TODO fix artifacts of resizing with mouse
@@ -1403,6 +1532,10 @@ void inputEventHandler() {
                     // TODO should it be minimized/maximized/restored instead of shown/hidden?
                     case SDL_WINDOWEVENT_SHOWN: windowIconifyCB(false); break;
                     case SDL_WINDOWEVENT_HIDDEN: windowIconifyCB(true); break;
+                    case SDL_WINDOWEVENT_RESIZED:
+                    case SDL_WINDOWEVENT_SIZE_CHANGED:
+                        resizeCB(event.window.data1, event.window.data2);
+                        break;
                 }
                 break;
 
@@ -1480,8 +1613,39 @@ main(int argc, char *argv[])
             if(lod >= 0.40f && lod <= 1.30f)
                 s_androidLodScale = lod;
         }
+        else if(strcmp(argv[i], "--density") == 0 && i + 1 < argc) {
+            float density = (float)atof(argv[++i]);
+            if(density >= 0.20f && density <= 1.50f)
+                s_androidDensityScale = density;
+        }
+        else if(strcmp(argv[i], "--perf-overlay") == 0 && i + 1 < argc) {
+            int val = atoi(argv[++i]);
+            if(val != 0)
+                s_androidPerfOverlay = true;
+        }
+        else if(strcmp(argv[i], "--dynres") == 0 && i + 1 < argc) {
+            s_androidDynResEnabled = atoi(argv[++i]) != 0;
+        }
+        else if(strcmp(argv[i], "--dynres-min") == 0 && i + 1 < argc) {
+            int m = atoi(argv[++i]);
+            if(m >= 40 && m <= 100)
+                s_androidDynResMin = m;
+        }
+        else if(strcmp(argv[i], "--dynres-max") == 0 && i + 1 < argc) {
+            int m = atoi(argv[++i]);
+            if(m >= 40 && m <= 100) {
+                s_androidDynResMax = m;
+                s_androidDynResCur = m;
+            }
+        }
 #endif
     }
+
+#if defined ANDROID
+    if (s_androidDynResMin > s_androidDynResMax)
+        s_androidDynResMin = s_androidDynResMax;
+    s_androidDynResCur = s_androidDynResMax;
+#endif
 
     /*
      * Initialize the platform independent data.

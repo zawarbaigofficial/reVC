@@ -7,9 +7,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.util.Log
+import android.view.Gravity
+import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Toast
@@ -82,6 +85,13 @@ class GameActivity : SDLActivity() {
         )
         mLayout?.addView(controls, fill)
         mLayout?.addView(controls.cheatMenu, ViewGroup.LayoutParams(fill))
+
+        if (GameSettings.getFpsOverlay(this)) {
+            val density = resources.displayMetrics.density
+            val margin = (12 * density).toInt()
+            val params = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply { setMargins(margin, margin, margin, margin) }
+            mLayout?.addView(PerfOverlayView(this, gameDir), params)
+        }
     }
 
     override fun onDestroy() {
@@ -92,42 +102,57 @@ class GameActivity : SDLActivity() {
      * Draws the game at the resolution of the selected graphics mode and lets
      * Android scale it to the screen. The touch pad stays at full resolution.
      */
-    @Suppress("DEPRECATION")
     private fun applyRenderResolution() {
         val percent = GameSettings.getRenderScalePercent(this)
         if (percent >= 100) {
             GameSettings.setActiveRenderScale(1.0f)
             return
         }
+        applyDynamicRenderScale(percent)
+    }
 
-        try {
-            val metrics = DisplayMetrics()
-            windowManager.defaultDisplay.getRealMetrics(metrics)
-            val longSide = maxOf(metrics.widthPixels, metrics.heightPixels)
-            val shortSide = minOf(metrics.widthPixels, metrics.heightPixels)
-            val renderLong = maxOf(320, Math.round(longSide * percent / 100f / 8f) * 8)
-            val renderShort = maxOf(240, Math.round(shortSide * percent / 100f / 8f) * 8)
-
+    @Suppress("DEPRECATION")
+    fun applyDynamicRenderScale(percent: Int) {
+        val runnable = Runnable {
             val holder = mSurface?.holder
             if (holder == null) {
-                GameSettings.setActiveRenderScale(1.0f)
-                return
+                Log.w(TAG, "Could not set render resolution: surface holder is null")
+                return@Runnable
             }
-            holder.setFixedSize(renderLong, renderShort)
-            GameSettings.setActiveRenderScale(renderLong.toFloat() / longSide.toFloat())
-            Log.i(TAG, "Render resolution ${renderLong}x$renderShort ($percent% of ${longSide}x$shortSide)")
-        } catch (e: Exception) {
-            // If the phone does not accept a fixed surface size, keep full
-            // resolution instead of risking a broken picture.
-            GameSettings.setActiveRenderScale(1.0f)
-            Log.w(TAG, "Could not set render resolution: $e")
+
+            val targetPercent = percent.coerceIn(40, 100)
+            try {
+                val metrics = DisplayMetrics()
+                windowManager.defaultDisplay.getRealMetrics(metrics)
+                val longSide = maxOf(metrics.widthPixels, metrics.heightPixels)
+                val shortSide = minOf(metrics.widthPixels, metrics.heightPixels)
+                val renderLong = maxOf(320, Math.round(longSide * targetPercent / 100f / 8f) * 8)
+                val renderShort = maxOf(240, Math.round(shortSide * targetPercent / 100f / 8f) * 8)
+                holder.setFixedSize(renderLong, renderShort)
+                GameSettings.setActiveRenderScale(renderLong.toFloat() / longSide.toFloat())
+                Log.i(TAG, "Render resolution ${renderLong}x$renderShort ($targetPercent% of ${longSide}x$shortSide)")
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not set render resolution: $e")
+            }
+        }
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            runnable.run()
+        } else {
+            runOnUiThread(runnable)
         }
     }
 
     override fun getArguments(): Array<String> = arrayOf(
         "--dir", getGameDir().absolutePath,
-        "--fps", "60",
-        "--lod", String.format(Locale.US, "%.2f", GameSettings.getLodScale(this))
+        "--fps", GameSettings.getFpsCap(this).toString(),
+        "--lod", String.format(Locale.US, "%.2f", GameSettings.getLodScale(this)),
+        "--dynres", if (GameSettings.isDynamicResolutionEnabled(this)) "1" else "0",
+        "--dynres-min", GameSettings.getDynamicResolutionMinPercent(this).toString(),
+        "--dynres-max", GameSettings.getDynamicResolutionMaxPercent(this).toString(),
+        "--density",
+        String.format(Locale.US, "%.2f", GameSettings.getDensityScale(this)),
+        "--perf-overlay",
+        if (GameSettings.getFpsOverlay(this)) "1" else "0"
     )
 
     override fun getLibraries(): Array<String> = arrayOf("SDL2", "openal", "mpg123", "reVC")

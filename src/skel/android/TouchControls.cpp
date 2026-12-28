@@ -21,6 +21,8 @@
 #include <atomic>
 #include <mutex>
 #include <vector>
+#include <cstdio>
+#include <cstring>
 
 TouchPadState g_TouchState = {};
 
@@ -32,6 +34,38 @@ static std::vector<int> s_cheatQueue;
 static std::atomic<bool> s_skipCutscene(false);
 static std::atomic<bool> s_autoAim(true);
 static const size_t MAX_QUEUED_CHEATS = 8;
+
+// Performance overlay statistics state
+static std::mutex s_perfMutex;
+static int s_perfCount = 0;
+static float s_perfSumMs = 0.0f;
+static float s_perfMaxMs = 0.0f;
+static int s_perfHitches50 = 0;
+static char s_perfLatest[96] = "FPS --";
+
+void AndroidPerfRecordFrame(float frameMs)
+{
+	if (frameMs <= 0.0f || frameMs > 1000.0f)
+		return;
+	std::lock_guard<std::mutex> lock(s_perfMutex);
+	s_perfCount++;
+	s_perfSumMs += frameMs;
+	if (frameMs > s_perfMaxMs)
+		s_perfMaxMs = frameMs;
+	if (frameMs > 50.0f)
+		s_perfHitches50++;
+
+	if (s_perfSumMs >= 1000.0f) {
+		int fps = (s_perfSumMs > 0.0f) ? (int)(s_perfCount * 1000.0f / s_perfSumMs) : 0;
+		float avgMs = (s_perfCount > 0) ? (s_perfSumMs / s_perfCount) : 0.0f;
+		snprintf(s_perfLatest, sizeof(s_perfLatest), "%d fps  %.1f ms avg  %.0f ms max  %d>50ms",
+		         fps, (double)avgMs, (double)s_perfMaxMs, s_perfHitches50);
+		s_perfCount = 0;
+		s_perfSumMs = 0.0f;
+		s_perfMaxMs = 0.0f;
+		s_perfHitches50 = 0;
+	}
+}
 
 // Keep in sync with TouchControlsView.BTN_* constants.
 enum {
@@ -324,6 +358,16 @@ Java_com_revc_game_TouchControlsView_nativeGetGameContext(JNIEnv *env, jobject o
 		return 2;
 
 	return 1;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_revc_game_PerfOverlayView_nativeGetPerfStats(JNIEnv *env, jobject obj)
+{
+	std::lock_guard<std::mutex> lock(s_perfMutex);
+	char copy[96];
+	std::strncpy(copy, s_perfLatest, sizeof(copy));
+	copy[sizeof(copy) - 1] = '\0';
+	return env->NewStringUTF(copy);
 }
 
 #endif

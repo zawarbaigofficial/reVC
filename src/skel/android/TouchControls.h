@@ -53,6 +53,9 @@ extern TouchPadState g_TouchState;
 void TouchControlsProcessRequests(void);
 bool TouchControlsWantsAutoAim(void);
 
+// Called once per presented frame from psCameraShowRaster when --perf-overlay is on; aggregates 1s windows for PerfOverlayView.
+void AndroidPerfRecordFrame(float frameMs);
+
 #endif
 
 #endif //REVC_TOUCHCONTROLS_H

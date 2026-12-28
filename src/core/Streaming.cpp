@@ -37,6 +37,7 @@
 #include "Font.h"
 #include "Frontend.h"
 #include "VarConsole.h"
+#include "PlayerInfo.h"
 
 bool CStreaming::ms_disableStreaming;
 bool CStreaming::ms_bLoadingBigModel;
@@ -344,8 +345,30 @@ CStreaming::Update(void)
 		return;
 
 	LoadBigBuildingsWhenNeeded();
-	if(!ms_disableStreaming && TheCamera.GetPosition().z < 55.0f)
-		AddModelsToRequestList(TheCamera.GetPosition(), 0);
+	if(!ms_disableStreaming && TheCamera.GetPosition().z < 55.0f) {
+		CVector streamPos = TheCamera.GetPosition();
+		bool prefetching = false;
+#ifdef ANDROID
+		CVehicle *veh = FindPlayerVehicle();
+		if (veh != nullptr) {
+			CVector2D vel = veh->GetMoveSpeed();
+			float speed2d = vel.Magnitude();
+			if (speed2d > 0.15f) {
+				float lookAheadSec = 0.7f;
+				float offsetDist = speed2d * GAME_SPEED_TO_METERS_PER_SECOND * lookAheadSec;
+				if (offsetDist > 35.0f)
+					offsetDist = 35.0f;
+				if (speed2d > 0.0001f) {
+					streamPos.x += (vel.x / speed2d) * offsetDist;
+					streamPos.y += (vel.y / speed2d) * offsetDist;
+					prefetching = true;
+				}
+			}
+		}
+#endif
+		AddModelsToRequestList(streamPos, 0);
+		(void)prefetching;
+	}
 
 	DeleteFarAwayRwObjects(TheCamera.GetPosition());
 
@@ -366,6 +389,28 @@ CStreaming::Update(void)
 		CColStore::LoadCollision(CWorld::Players[0].m_pRemoteVehicle->GetPosition());
 		CColStore::EnsureCollisionIsInMemory(CWorld::Players[0].m_pRemoteVehicle->GetPosition());
 	}else{
+#ifdef ANDROID
+		CVector streamPos = TheCamera.GetPosition();
+		bool prefetching = false;
+		CVehicle *veh = FindPlayerVehicle();
+		if (veh != nullptr) {
+			CVector2D vel = veh->GetMoveSpeed();
+			float speed2d = vel.Magnitude();
+			if (speed2d > 0.15f) {
+				float lookAheadSec = 0.7f;
+				float offsetDist = speed2d * GAME_SPEED_TO_METERS_PER_SECOND * lookAheadSec;
+				if (offsetDist > 35.0f)
+					offsetDist = 35.0f;
+				if (speed2d > 0.0001f) {
+					streamPos.x += (vel.x / speed2d) * offsetDist;
+					streamPos.y += (vel.y / speed2d) * offsetDist;
+					prefetching = true;
+				}
+			}
+		}
+		if (prefetching)
+			CColStore::AddCollisionNeededAtPosn(CVector2D(streamPos.x, streamPos.y));
+#endif
 		CColStore::LoadCollision(FindPlayerCoors());
 		CColStore::EnsureCollisionIsInMemory(FindPlayerCoors());
 	}
